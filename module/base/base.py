@@ -257,7 +257,12 @@ class ModuleBase:
             if not appear and isinstance(button, Button) and similarity >= 0.80 \
                     and getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0) \
                     and getattr(button, 'color', None):
-                if button.match(self.device.image, offset=offset, similarity=max(0.75, similarity - 0.06)):
+                bw = button.area[2] - button.area[0] if len(button.area) == 4 else 999
+                bh = button.area[3] - button.area[1] if len(button.area) == 4 else 999
+                # Tiny text strips (<=24px high/wide, e.g. 12px ZONE_DANGEROUS or 21px NAV_GENERAL)
+                # lose slightly more NCC under 1080p font hinting than large icons
+                relax = 0.11 if min(bw, bh) <= 24 else 0.06
+                if button.match(self.device.image, offset=offset, similarity=max(0.72, similarity - relax)):
                     diff = np.subtract(button.button, button._button)[:2]
                     matched_area = area_offset(button.area, offset=diff)
                     matched_color = get_color(self.device.image, matched_area)
