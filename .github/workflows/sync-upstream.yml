@@ -1,0 +1,48 @@
+name: Sync Upstream ALAS
+
+on:
+  schedule:
+    # Run every 4 hours (offset by 17 min to avoid top-of-hour load spikes)
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-alas
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+
+      - name: Fetch and merge upstream master
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/LmeSzinc/AzurLaneAutoScript.git
+          git fetch upstream master
+
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo "Already up to date with LmeSzinc/AzurLaneAutoScript:master."
+            exit 0
+          fi
+
+          echo "New upstream commits detected, merging into fork master..."
+          if git merge --no-edit -m "Merge upstream LmeSzinc/AzurLaneAutoScript:master" upstream/master; then
+            git push origin master
+            echo "Successfully merged and pushed upstream updates!"
+          else
+            echo "::error::Merge conflict detected with upstream master. Aborting merge to keep repository clean."
+            git status --short
+            git merge --abort
+            exit 1
+          fi
