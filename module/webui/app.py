@@ -1324,13 +1324,13 @@ class AlasGUI(Frame):
             ).style("text-align: center")
 
             # show something
-            put_markdown(
-                """
-            Alas is a free open source software, if you paid for Alas from any channel, please refund.
-            Alas 是一款免费开源软件，如果你在任何渠道付费购买了Alas，请退款。
-            Project repository 项目地址：`https://github.com/LmeSzinc/AzurLaneAutoScript`
-            """
-            ).style("text-align: center")
+            put_html(
+                '<div style="text-align: center; margin-top: 1rem; line-height: 1.8;">'
+                '<div>Alas is a free open source software, if you paid for Alas from any channel, please refund.</div>'
+                '<div>Alas 是一款免费开源软件，如果你在任何渠道付费购买了 Alas，请退款。</div>'
+                '<div>Project repository 项目地址：<code>https://github.com/LmeSzinc/AzurLaneAutoScript</code></div>'
+                '</div>'
+            )
 
         if lang.TRANSLATE_MODE:
             lang.reload()

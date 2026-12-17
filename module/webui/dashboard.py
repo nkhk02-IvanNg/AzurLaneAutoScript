@@ -361,7 +361,8 @@ def render_dashboard_html(
     do_random_event = bool(deep_get(config_data, "OpsiGeneral.OpsiGeneral.DoRandomMapEvent", True))
     akashi_filter = str(deep_get(config_data, "OpsiGeneral.OpsiGeneral.AkashiShopFilter", "ActionPoint"))
 
-    res_label = metrics.get("latest_screen_size") or ("1080p 自适应已开启" if high_res else "1280x720 原生")
+    today_screen = metrics.get("latest_screen_size") if metrics.get("is_today") else None
+    res_label = today_screen or ("1080p 自适应已开启 · 待启动检测" if high_res else "1280x720 原生模式")
 
     # Hero badges
     pills = [
