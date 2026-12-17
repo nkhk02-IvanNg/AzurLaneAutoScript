@@ -31,8 +31,8 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
     image_raw: np.ndarray = None
     raw_screen_size = (1280, 720)
     screen_scale = (1.0, 1.0)
-    # Mild edge-preserving detail restoration after INTER_AREA downsampling (0.0 to disable)
-    HIGH_RES_SHARPEN_STRENGTH = 0.16
+    # Pure INTER_AREA downsampling (empirically highest template similarity on native 1080p Unity frames; >0 enables USM)
+    HIGH_RES_SHARPEN_STRENGTH = 0.0
 
     @staticmethod
     def is_supported_high_res(width, height):

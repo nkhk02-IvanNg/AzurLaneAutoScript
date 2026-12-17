@@ -253,6 +253,16 @@ class ModuleBase:
             if isinstance(offset, bool):
                 offset = self.config.BUTTON_OFFSET
             appear = button.match(self.device.image, offset=offset, similarity=similarity)
+            # High-res (e.g. 1080p -> 720p) small-text font hinting tolerance, strictly guarded by RGB color match
+            if not appear and isinstance(button, Button) and similarity >= 0.80 \
+                    and getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0) \
+                    and getattr(button, 'color', None):
+                if button.match(self.device.image, offset=offset, similarity=max(0.75, similarity - 0.06)):
+                    diff = np.subtract(button.button, button._button)[:2]
+                    matched_area = area_offset(button.area, offset=diff)
+                    matched_color = get_color(self.device.image, matched_area)
+                    if color_similar(color1=matched_color, color2=button.color, threshold=18):
+                        appear = True
         else:
             appear = button.appear_on(self.device.image, threshold=threshold)
 
@@ -285,8 +295,11 @@ class ModuleBase:
             if not self.interval_timer[button.name].reached():
                 return False
 
+        eff_similarity = similarity
+        if getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0) and similarity >= 0.80:
+            eff_similarity = max(0.76, similarity - 0.04)
         appear = button.match_template_color(
-            self.device.image, offset=offset, similarity=similarity, threshold=threshold)
+            self.device.image, offset=offset, similarity=eff_similarity, threshold=threshold)
 
         if appear and interval:
             self.interval_timer[button.name].reset()
