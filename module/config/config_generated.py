@@ -24,6 +24,7 @@ class GeneratedConfig:
     Emulator_ScreenshotMethod = 'auto'  # auto, ADB, ADB_nc, uiautomator2, aScreenCap, aScreenCap_nc, DroidCast, DroidCast_raw, nemu_ipc, ldopengl
     Emulator_ControlMethod = 'MaaTouch'  # ADB, uiautomator2, minitouch, Hermit, MaaTouch
     Emulator_ScreenshotDedithering = False
+    Emulator_HighResScaling = True
     Emulator_AdbRestart = False
 
     # Group `EmulatorInfo`
@@ -444,6 +445,7 @@ class GeneratedConfig:
     OpsiMeowfficerFarming_TargetZone = 0
 
     # Group `OpsiHazard1Leveling`
+    OpsiHazard1Leveling_PermanentLeveling = False
     OpsiHazard1Leveling_TargetZone = 0  # 0, 44, 22
 
     # Group `IslandGeneral`

@@ -241,6 +241,8 @@ class Adb(Connection):
 
     @retry
     def click_adb(self, x, y):
+        if hasattr(self, 'scale_point'):
+            x, y = self.scale_point(x, y)
         start = time.time()
         self.adb_shell(['input', 'tap', x, y])
         if time.time() - start <= 0.05:
@@ -248,6 +250,9 @@ class Adb(Connection):
 
     @retry
     def swipe_adb(self, p1, p2, duration=0.1):
+        if hasattr(self, 'scale_point'):
+            p1 = self.scale_point(*p1)
+            p2 = self.scale_point(*p2)
         duration = int(duration * 1000)
         self.adb_shell(['input', 'swipe', *p1, *p2, duration])
 

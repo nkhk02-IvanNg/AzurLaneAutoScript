@@ -18,12 +18,19 @@ class OpsiMeowfficerFarming(OSMap):
         if preserve == 0:
             self.config.override(OpsiFleet_Submarine=False)
         if self.is_cl1_enabled:
-            # Without these enabled, CL1 gains 0 profits
-            self.config.override(
-                OpsiGeneral_DoRandomMapEvent=True,
-                OpsiGeneral_AkashiShopFilter='ActionPoint',
-                OpsiFleet_Submarine=False,
-            )
+            permanent_cl1 = bool(self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False))
+            if permanent_cl1:
+                self.config.override(
+                    OpsiGeneral_DoRandomMapEvent=True,
+                    OpsiFleet_Submarine=False,
+                )
+            else:
+                # Without these enabled, CL1 gains 0 profits
+                self.config.override(
+                    OpsiGeneral_DoRandomMapEvent=True,
+                    OpsiGeneral_AkashiShopFilter='ActionPoint',
+                    OpsiFleet_Submarine=False,
+                )
             cd = self.nearest_task_cooling_down
             logger.attr('Task cooling down', cd)
             # At the last day of every month, OpsiObscure and OpsiAbyssal are scheduled frequently

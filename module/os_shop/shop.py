@@ -303,6 +303,6 @@ class OSShop(PortShop, AkashiShop):
         if get_os_reset_remain() == 0:
             return False
         else:
-            yellow = self._shop_yellow_coins < self._shop_purple_coins
+            yellow = self._shop_yellow_coins < self.yellow_coins_preserve
             purple = self._shop_purple_coins < self.config.OS_NORMAL_PURPLE_COINS_PRESERVE
             return yellow and purple

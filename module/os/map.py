@@ -681,7 +681,11 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
             self.view.predict()
             self.view.show()
 
-            grid = self.convert_radar_to_local(grid)
+            try:
+                grid = self.convert_radar_to_local(grid)
+            except KeyError:
+                logger.info(f'Question mark on radar {grid} is outside local view, leave to map_rescan')
+                return False
             self.device.click(grid)
             with self.config.temporary(STORY_ALLOW_SKIP=False):
                 result = self.wait_until_walk_stable(
@@ -792,6 +796,27 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
         Returns:
             bool: If solved a map random event
         """
+        # Prioritize Akashi first so she is never skipped behind other map events
+        grids = self.view.select(is_akashi=True)
+        if 'is_akashi' not in self._solved_map_event and grids and grids[0].is_akashi:
+            grid = grids[0]
+            logger.info(f'Found Akashi on {grid}')
+            fleet = self.convert_radar_to_local((0, 0))
+            if fleet.distance_to(grid) > 1:
+                self.device.click(grid)
+                with self.config.temporary(STORY_ALLOW_SKIP=False):
+                    result = self.wait_until_walk_stable(drop=drop, walk_out_of_step=False)
+                if 'akashi' in result:
+                    self._solved_map_event.add('is_akashi')
+                    return True
+                else:
+                    return False
+            else:
+                logger.info(f'Akashi ({grid}) is near current fleet ({fleet})')
+                self.handle_akashi_supply_buy(grid)
+                self._solved_map_event.add('is_akashi')
+                return True
+
         grids = self.view.select(is_exploration_container=True)
         if 'is_exploration_container' not in self._solved_map_event \
                 and grids and grids[0].is_exploration_container:
@@ -818,26 +843,6 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
                 return True
             else:
                 return False
-
-        grids = self.view.select(is_akashi=True)
-        if 'is_akashi' not in self._solved_map_event and grids and grids[0].is_akashi:
-            grid = grids[0]
-            logger.info(f'Found Akashi on {grid}')
-            fleet = self.convert_radar_to_local((0, 0))
-            if fleet.distance_to(grid) > 1:
-                self.device.click(grid)
-                with self.config.temporary(STORY_ALLOW_SKIP=False):
-                    result = self.wait_until_walk_stable(drop=drop, walk_out_of_step=False)
-                if 'akashi' in result:
-                    self._solved_map_event.add('is_akashi')
-                    return True
-                else:
-                    return False
-            else:
-                logger.info(f'Akashi ({grid}) is near current fleet ({fleet})')
-                self.handle_akashi_supply_buy(grid)
-                self._solved_map_event.add('is_akashi')
-                return True
 
         grids = self.view.select(is_scanning_device=True)
         if 'is_scanning_device' not in self._solved_map_event and grids and grids[0].is_scanning_device:
@@ -896,6 +901,22 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
         logger.info(f'No map event')
         return False
 
+    def _map_rescan_current_with_retry(self, drop=None):
+        """
+        Run map_rescan_current, and if Akashi has not been found yet, capture one
+        fast confirmation frame (~0.2s later) to catch idle animation frames or fade-in.
+        """
+        if self.map_rescan_current(drop=drop):
+            return True
+        if 'is_akashi' not in self._solved_map_event:
+            self.device.sleep(0.2)
+            self.device.screenshot()
+            self.view.update(self.device.image)
+            self.view.predict()
+            if self.map_rescan_current(drop=drop):
+                return True
+        return False
+
     def map_rescan_once(self, rescan_mode='full', drop=None):
         """
         Args:
@@ -913,7 +934,7 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
         self.map_data_init(map_=None)
         self.handle_info_bar()
         self.update()
-        if self.map_rescan_current(drop=drop):
+        if self._map_rescan_current_with_retry(drop=drop):
             logger.info(f'Map rescan once end, result={True}')
             return True
 
@@ -927,7 +948,7 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
                 self.focus_to(queue[0], swipe_limit=(6, 5))
                 self.focus_to_grid_center(0.3)
 
-                if self.map_rescan_current(drop=drop):
+                if self._map_rescan_current_with_retry(drop=drop):
                     result = True
                     break
                 queue = queue[1:]
@@ -939,7 +960,8 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
         if self.zone.is_port:
             logger.info('Current zone is a port, do not need rescan')
             return False
-        if self.is_cl1_enabled and not self.config.is_task_enabled('OpsiMeowfficerFarming'):
+        permanent_cl1 = bool(self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False))
+        if self.is_cl1_enabled and not permanent_cl1 and not self.config.is_task_enabled('OpsiMeowfficerFarming'):
             return False
 
         for _ in range(5):
@@ -947,8 +969,9 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
                 self.fleet_set(self.config.OpsiFleet_Fleet)
             else:
                 self.fleet_set(self.get_second_fleet())
-            if not self.is_in_task_explore and len(self._solved_map_event):
-                logger.info('Solved a map event and not in OpsiExplore, stop rescan')
+            # Keep scanning until Akashi is found or a full rescan finds no further events
+            if not self.is_in_task_explore and 'is_akashi' in self._solved_map_event:
+                logger.info('Akashi already handled and not in OpsiExplore, stop rescan')
                 logger.attr('Solved_map_event', self._solved_map_event)
                 self.fleet_set(self.config.OpsiFleet_Fleet)
                 return False

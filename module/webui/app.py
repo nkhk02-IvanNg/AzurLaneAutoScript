@@ -57,6 +57,7 @@ from module.ocr.rpc import start_ocr_server_process, stop_ocr_server_process
 from module.submodule.submodule import load_config
 from module.submodule.utils import get_config_mod
 from module.webui.base import Frame
+from module.webui.dashboard import parse_today_log_metrics, render_dashboard_html
 from module.webui.discord_presence import close_discord_rpc, init_discord_rpc
 from module.webui.fastapi import asgi_app
 from module.webui.lang import _t, t
@@ -235,6 +236,17 @@ class AlasGUI(Frame):
         put_buttons(
             [
                 {
+                    "label": t("Gui.MenuAlas.Dashboard"),
+                    "value": "Dashboard",
+                    "color": "menu",
+                }
+            ],
+            onclick=[self.alas_dashboard],
+        ).style(f"--menu-Dashboard--")
+
+        put_buttons(
+            [
+                {
                     "label": t("Gui.MenuAlas.Overview"),
                     "value": "Overview",
                     "color": "menu",
@@ -285,7 +297,7 @@ class AlasGUI(Frame):
                         onclick=_onclick,
                     ).style(f"--menu-{task}--").style(f"padding-left: 0.75rem")
 
-        self.alas_overview()
+        self.alas_dashboard()
 
     @use_scope("content", clear=True)
     def alas_set_group(self, task: str) -> None:
@@ -407,6 +419,145 @@ class AlasGUI(Frame):
             onclick=lambda: run_js(js),
             color="navigator",
         )
+
+    @use_scope("content", clear=True)
+    def alas_dashboard(self) -> None:
+        self.init_menu(name="Dashboard")
+        self.set_title(t("Gui.MenuAlas.Dashboard"))
+
+        def _toggle_config_bool(path: str, label_on: str, label_off: str) -> None:
+            cfg = self.alas_config.read_file(self.alas_name)
+            cur = bool(deep_get(cfg, path, False))
+            new_val = not cur
+            deep_set(cfg, path, new_val)
+            self.alas_config.write_file(self.alas_name, cfg)
+            toast(label_on if new_val else label_off, duration=2, position="right", color="success")
+            _render_quick_toggles()
+            self.alas_update_dashboard()
+
+        def _render_quick_toggles() -> None:
+            cfg = self.alas_config.read_file(self.alas_name)
+            high_res = bool(deep_get(cfg, "Alas.Emulator.HighResScaling", True))
+            perm_cl1 = bool(deep_get(cfg, "OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling", False))
+            random_ev = bool(deep_get(cfg, "OpsiGeneral.OpsiGeneral.DoRandomMapEvent", True))
+            with use_scope("dashboard_quick_toggles", clear=True):
+                put_buttons(
+                    [
+                        {
+                            "label": "1080p 自适应: 开" if high_res else "1080p 自适应: 关",
+                            "value": "high_res",
+                            "color": "on" if high_res else "off",
+                        },
+                        {
+                            "label": "永久侵蚀1: 开" if perm_cl1 else "永久侵蚀1: 关",
+                            "value": "perm_cl1",
+                            "color": "on" if perm_cl1 else "off",
+                        },
+                        {
+                            "label": "绿猫扫描: 开" if random_ev else "绿猫扫描: 关",
+                            "value": "random_ev",
+                            "color": "on" if random_ev else "off",
+                        },
+                    ],
+                    onclick=[
+                        lambda: _toggle_config_bool(
+                            "Alas.Emulator.HighResScaling",
+                            "已开启 1080p / 16:9 高分辨率自适应",
+                            "已关闭高分辨率自适应（仅 1280x720）",
+                        ),
+                        lambda: _toggle_config_bool(
+                            "OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling",
+                            "已开启永久刷侵蚀1（解除原生限制）",
+                            "已关闭永久刷侵蚀1（恢复标准安全限制）",
+                        ),
+                        lambda: _toggle_config_bool(
+                            "OpsiGeneral.OpsiGeneral.DoRandomMapEvent",
+                            "已开启大世界随机事件与绿猫扫描",
+                            "已关闭大世界随机事件扫描",
+                        ),
+                    ],
+                )
+
+        put_scope(
+            "dashboard_wrap",
+            [
+                put_scope(
+                    "dashboard_toolbar",
+                    [
+                        put_scope(
+                            "dashboard_toolbar_left",
+                            [
+                                put_scope("dashboard_scheduler_btn"),
+                                put_button(
+                                    label=t("Gui.MenuAlas.Overview"),
+                                    onclick=self.alas_overview,
+                                    color="off",
+                                ),
+                                put_button(
+                                    label="刷新看板",
+                                    onclick=self.alas_update_dashboard,
+                                    color="off",
+                                ),
+                            ],
+                        ),
+                        put_scope(
+                            "dashboard_toolbar_right",
+                            [put_scope("dashboard_quick_toggles")],
+                        ),
+                    ],
+                ),
+                put_scope("dashboard_body"),
+            ],
+        )
+
+        switch_scheduler = BinarySwitchButton(
+            label_on=t("Gui.Button.Stop"),
+            label_off=t("Gui.Button.Start"),
+            onclick_on=lambda: self.alas.stop(),
+            onclick_off=lambda: self.alas.start(None, updater.event),
+            get_state=lambda: self.alas.alive,
+            color_on="off",
+            color_off="on",
+            scope="dashboard_scheduler_btn",
+        )
+
+        _render_quick_toggles()
+        self.alas_update_dashboard()
+
+        self.task_handler.add(switch_scheduler.g(), 1, True)
+        self.task_handler.add(self.alas_update_dashboard, 10, True)
+
+    def alas_update_dashboard(self) -> None:
+        if not self.visible or self.page != "Dashboard":
+            return
+        self.alas_config.load()
+        self.alas_config.get_next_task()
+        config_data = self.alas_config.read_file(self.alas_name)
+
+        if len(self.alas_config.pending_task) >= 1:
+            if self.alas.alive:
+                running = self.alas_config.pending_task[:1]
+                pending = self.alas_config.pending_task[1:]
+            else:
+                running = []
+                pending = self.alas_config.pending_task[:]
+        else:
+            running = []
+            pending = []
+        waiting = self.alas_config.waiting_task
+
+        metrics = parse_today_log_metrics(self.alas_name)
+        html_content = render_dashboard_html(
+            config_name=self.alas_name,
+            state=self.alas.state,
+            config_data=config_data,
+            running=running,
+            pending=pending,
+            waiting=waiting,
+            metrics=metrics,
+        )
+        with use_scope("dashboard_body", clear=True):
+            put_html(html_content)
 
     @use_scope("content", clear=True)
     def alas_overview(self) -> None:
@@ -1245,7 +1396,7 @@ class AlasGUI(Frame):
                     lambda: self.__setattr__("visible", True),
                     lambda: self.alas_update_overview_task()
                     if self.page == "Overview"
-                    else 0,
+                    else (self.alas_update_dashboard() if self.page == "Dashboard" else 0),
                     lambda: self.task_handler._task.__setattr__("delay", 15),
                 ],
                 False: [

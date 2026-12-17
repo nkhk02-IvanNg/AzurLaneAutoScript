@@ -141,8 +141,9 @@ class ActionPointHandler(UI, MapEventHandler):
         self._action_point_current = current
         self._action_point_box = box
         self._action_point_total = total
-        # handle exceeds
-        if total > 3000:
+        # handle exceeds (keep DoRandomMapEvent enabled when permanent CL1 mode is active)
+        permanent_cl1 = bool(self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False))
+        if total > 3000 and not permanent_cl1:
             self.config.override(OpsiGeneral_DoRandomMapEvent=False)
 
     def action_point_safe_get(self):

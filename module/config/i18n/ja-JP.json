@@ -489,6 +489,10 @@
       "name": "画像のディザリング除去",
       "help": "スマートフォンで実行する場合に有効にします"
     },
+    "HighResScaling": {
+      "name": "1080p / 16:9 高解像度自動対応",
+      "help": "有効にすると 1920x1080 などの 16:9 高解像度に対応し、超サンプリング縮小と座標自動スケーリングを行います"
+    },
     "AdbRestart": {
       "name": "デバイスが見つからないときに adb の再起動を試みる",
       "help": ""
@@ -2654,6 +2658,10 @@
       "name": "OpsiHazard1Leveling._info.name",
       "help": "OpsiHazard1Leveling._info.help"
     },
+    "PermanentLeveling": {
+      "name": "侵食1 永続周回（制限解除）",
+      "help": "デフォルトはオフ。有効にすると作戦補給券下限・行動力3000上限・短猫強制・明石紫コイン制限を解除します"
+    },
     "TargetZone": {
       "name": "OpsiHazard1Leveling.TargetZone.name",
       "help": "OpsiHazard1Leveling.TargetZone.help",
@@ -3050,6 +3058,7 @@
       "Updating": "アップデータを待っています"
     },
     "MenuAlas": {
+      "Dashboard": "ダッシュボード",
       "Overview": "概要",
       "Log": "実行ログ"
     },

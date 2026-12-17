@@ -41,6 +41,13 @@ class OSCampaignRun(OSMapOperation):
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
 
+    def _should_call_cl1(self):
+        if not self.config.is_task_enabled('OpsiHazard1Leveling'):
+            return False
+        if self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False):
+            return True
+        return self.get_yellow_coins() > self.yellow_coins_preserve
+
     def opsi_meowfficer_farming(self):
         try:
             campaign = self.load_campaign()
@@ -49,8 +56,7 @@ class OSCampaignRun(OSMapOperation):
             if get_os_reset_remain() > 0:
                 self.config.task_delay(server_update=True)
                 self.config.task_call('Reward')
-                if self.config.is_task_enabled('OpsiHazard1Leveling') \
-                        and self.get_yellow_coins() > self.yellow_coins_preserve:
+                if self._should_call_cl1():
                     self.config.task_call('OpsiHazard1Leveling')
             else:
                 logger.info('Just less than 1 day to OpSi reset, delay 2.5 hours')
@@ -69,9 +75,8 @@ class OSCampaignRun(OSMapOperation):
             campaign.os_obscure()
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
-            if self.config.is_task_enabled('OpsiHazard1Leveling') \
-                    and self.get_yellow_coins() > self.config.OS_CL1_YELLOW_COINS_PRESERVE:
-                self.config.task_call('OpsiHazard1Leveling')           
+            if self._should_call_cl1():
+                self.config.task_call('OpsiHazard1Leveling')
 
     def opsi_month_boss(self):
         try:
@@ -86,8 +91,7 @@ class OSCampaignRun(OSMapOperation):
             campaign.os_abyssal()
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
-            if self.config.is_task_enabled('OpsiHazard1Leveling') \
-                    and self.get_yellow_coins() > self.config.OS_CL1_YELLOW_COINS_PRESERVE:
+            if self._should_call_cl1():
                 self.config.task_call('OpsiHazard1Leveling')
 
     def opsi_archive(self):
@@ -103,8 +107,7 @@ class OSCampaignRun(OSMapOperation):
             campaign.os_stronghold()
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
-            if self.config.is_task_enabled('OpsiHazard1Leveling') \
-                    and self.get_yellow_coins() > self.config.OS_CL1_YELLOW_COINS_PRESERVE:
+            if self._should_call_cl1():
                 self.config.task_call('OpsiHazard1Leveling')
 
     def opsi_cross_month(self):

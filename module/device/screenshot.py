@@ -28,6 +28,71 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
     _screenshot_interval = Timer(0.1)
     _last_save_time = {}
     image: np.ndarray
+    image_raw: np.ndarray = None
+    raw_screen_size = (1280, 720)
+    screen_scale = (1.0, 1.0)
+    # Mild edge-preserving detail restoration after INTER_AREA downsampling (0.0 to disable)
+    HIGH_RES_SHARPEN_STRENGTH = 0.16
+
+    @staticmethod
+    def is_supported_high_res(width, height):
+        """
+        Check if resolution is a 16:9 landscape high-res display (e.g. 1600x900, 1920x1080, 2560x1440, 3840x2160).
+        """
+        if width <= 1280 or height <= 720 or width <= height:
+            return False
+        ratio = width / float(height)
+        return abs(ratio - (16.0 / 9.0)) <= 0.025
+
+    @staticmethod
+    def is_supported_portrait_high_res(width, height):
+        if height <= 1280 or width <= 720 or height <= width:
+            return False
+        ratio = height / float(width)
+        return abs(ratio - (16.0 / 9.0)) <= 0.025
+
+    def _high_res_scaling_enabled(self):
+        return bool(getattr(self.config, 'Emulator_HighResScaling', True))
+
+    def _update_screen_scale(self, width, height):
+        self.raw_screen_size = (int(width), int(height))
+        if width == 1280 and height == 720:
+            self.screen_scale = (1.0, 1.0)
+        else:
+            self.screen_scale = (width / 1280.0, height / 720.0)
+
+    def scale_point(self, x, y):
+        """
+        Scale a logical 1280x720 coordinate to the device's physical screen resolution.
+        """
+        sx, sy = self.screen_scale
+        if sx == 1.0 and sy == 1.0:
+            return int(x), int(y)
+        return int(round(x * sx)), int(round(y * sy))
+
+    def _resize_high_res_image(self, image):
+        """
+        Downsample 16:9 high-resolution screenshots (e.g. 1920x1080) to 1280x720
+        using supersampled area averaging + gentle detail restoration while
+        preserving the native frame in `self.image_raw`.
+        """
+        width, height = image_size(image)
+        if width == 1280 and height == 720:
+            self.image_raw = None
+            self._update_screen_scale(1280, 720)
+            return image
+
+        if self._high_res_scaling_enabled() and self.is_supported_high_res(width, height):
+            self.image_raw = image
+            self._update_screen_scale(width, height)
+            resized = cv2.resize(image, (1280, 720), interpolation=cv2.INTER_AREA)
+            strength = self.HIGH_RES_SHARPEN_STRENGTH
+            if strength > 0:
+                blur = cv2.GaussianBlur(resized, (0, 0), 0.75)
+                resized = cv2.addWeighted(resized, 1.0 + strength, blur, -strength, 0)
+            return resized
+
+        return image
 
     @cached_property
     def screenshot_methods(self):
@@ -68,6 +133,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
                 # This will take 40-60ms
                 cv2.fastNlMeansDenoising(self.image, self.image, h=17, templateWindowSize=1, searchWindowSize=2)
             self.image = self._handle_orientated_image(self.image)
+            self.image = self._resize_high_res_image(self.image)
 
             if self.config.Error_SaveError:
                 self.screenshot_deque.append({'time': datetime.now(), 'image': self.image})
@@ -91,11 +157,13 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
         Returns:
             np.ndarray:
         """
-        width, height = image_size(self.image)
+        width, height = image_size(image)
         if width == 1280 and height == 720:
             return image
+        if self._high_res_scaling_enabled() and self.is_supported_high_res(width, height):
+            return image
 
-        # Rotate screenshots only when they're not 1280x720
+        # Rotate screenshots only when they're not landscape 16:9
         if self.orientation == 0:
             pass
         elif self.orientation == 1:
@@ -214,14 +282,22 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
         for _ in range(2):
             # Check screen size
             width, height = image_size(self.image)
-            logger.attr('Screen_size', f'{width}x{height}')
+            raw_w, raw_h = self.raw_screen_size
+            if raw_w != width or raw_h != height:
+                logger.attr('Screen_size', f'{raw_w}x{raw_h} -> {width}x{height} (scale={self.screen_scale[0]:.2f}x)')
+            else:
+                logger.attr('Screen_size', f'{width}x{height}')
             if width == 1280 and height == 720:
                 self._screen_size_checked = True
                 return True
-            elif not orientated and (width == 720 and height == 1280):
+            elif not orientated and (
+                (width == 720 and height == 1280)
+                or (self._high_res_scaling_enabled() and self.is_supported_portrait_high_res(width, height))
+            ):
                 logger.info('Received orientated screenshot, handling')
                 self.get_orientation()
                 self.image = self._handle_orientated_image(self.image)
+                self.image = self._resize_high_res_image(self.image)
                 orientated = True
                 width, height = image_size(self.image)
                 if width == 720 and height == 1280:
@@ -237,7 +313,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
                 return True
             else:
                 logger.critical(f'Resolution not supported: {width}x{height}')
-                logger.critical('Please set emulator resolution to 1280x720')
+                logger.critical('Please set emulator resolution to 1280x720 or 1920x1080 (16:9)')
                 raise RequestHumanTakeover
 
     def check_screen_black(self):

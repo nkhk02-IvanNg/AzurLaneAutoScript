@@ -190,8 +190,15 @@ class Camera(MapOperation):
                 logger.warning('Perspective error caused by popups')
                 return False
             elif self.appear(PORT_SUPPLY_CHECK, offset=(20, 20)):
-                logger.warning('Perspective error caused by akashi shop')
-                self.device.click(BACK_ARROW)
+                if hasattr(self, 'handle_akashi_supply_buy'):
+                    logger.warning('Perspective error caused by akashi shop, purchasing before leaving')
+                    from module.os_handler.assets import CLICK_SAFE_AREA
+                    self.handle_akashi_supply_buy(CLICK_SAFE_AREA)
+                    if hasattr(self, '_solved_map_event'):
+                        self._solved_map_event.add('is_akashi')
+                else:
+                    logger.warning('Perspective error caused by akashi shop')
+                    self.device.click(BACK_ARROW)
                 return False
             elif self.appear(GAME_TIPS, offset=(20, 20)):
                 logger.warning('Perspective error caused by game tips')

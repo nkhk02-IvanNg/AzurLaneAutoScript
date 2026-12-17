@@ -920,7 +920,7 @@ class OSFleet(OSCamera, Combat, Fleet, OSAsh):
         else:
             grids = np.array([
                 (0, -3), (0, 3), (-3, 0), (3, 0),
-                (2, -2), (2, 2), (-2, 2), (2, 2),
+                (2, -2), (2, 2), (-2, 2), (-2, -2),
             ])
         degree = np.sum(grids * outside, axis=1) / np.linalg.norm(grids, axis=1) / np.linalg.norm(outside)
         return grids[np.argmax(degree)]

@@ -343,7 +343,20 @@ class Radar:
         """
         self.predict(image)
         self.show()
-        for location in [(0, 1), (-1, 0), (1, 0), (0, -1), (0, -2), (0, -3)]:
+        priority_locations = [(0, 1), (-1, 0), (1, 0), (0, -1), (0, -2), (0, -3)]
+        wider_locations = sorted(
+            [
+                loc for loc in self.grids.keys()
+                if loc != (0, 0)
+                and loc not in priority_locations
+                and -3 <= loc[0] <= 3
+                and -3 <= loc[1] <= 2
+            ],
+            key=lambda p: (abs(p[0]) + abs(p[1]), abs(p[1]), abs(p[0]))
+        )
+        for location in priority_locations + wider_locations:
+            if location not in self:
+                continue
             grid = self[location]
             if in_port:
                 if grid.is_question and not grid.is_port:

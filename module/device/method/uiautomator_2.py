@@ -166,14 +166,21 @@ class Uiautomator2(Connection):
 
     @retry
     def click_uiautomator2(self, x, y):
+        if hasattr(self, 'scale_point'):
+            x, y = self.scale_point(x, y)
         self.u2.click(x, y)
 
     @retry
     def long_click_uiautomator2(self, x, y, duration=(1, 1.2)):
+        if hasattr(self, 'scale_point'):
+            x, y = self.scale_point(x, y)
         self.u2.long_click(x, y, duration=duration)
 
     @retry
     def swipe_uiautomator2(self, p1, p2, duration=0.1):
+        if hasattr(self, 'scale_point'):
+            p1 = self.scale_point(*p1)
+            p2 = self.scale_point(*p2)
         self.u2.swipe(*p1, *p2, duration=duration)
 
     @retry
@@ -205,6 +212,8 @@ class Uiautomator2(Connection):
         length = len(path)
         for index, data in enumerate(path):
             x, y, second = data
+            if hasattr(self, 'scale_point'):
+                x, y = self.scale_point(x, y)
             if index == 0:
                 self.u2.touch.down(x, y)
                 logger.info(point2str(x, y) + ' down')
@@ -464,9 +473,16 @@ class Uiautomator2(Connection):
             return (width, height)
         if width == 720 and height == 1280:
             return (width, height)
+        if getattr(self.config, 'Emulator_HighResScaling', True):
+            w_land, h_land = (width, height) if width >= height else (height, width)
+            if w_land >= 1280 and h_land >= 720 and abs(w_land / float(h_land) - (16.0 / 9.0)) <= 0.025:
+                if hasattr(self, '_update_screen_scale'):
+                    self._update_screen_scale(w_land, h_land)
+                logger.info(f'High-res 16:9 display accepted: {width}x{height} (logical 1280x720)')
+                return (width, height)
 
         logger.critical(f'Resolution not supported: {width}x{height}')
-        logger.critical('Please set emulator resolution to 1280x720')
+        logger.critical('Please set emulator resolution to 1280x720 or 1920x1080 (16:9)')
         raise RequestHumanTakeover
 
     @retry

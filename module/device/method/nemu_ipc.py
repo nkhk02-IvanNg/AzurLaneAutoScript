@@ -402,12 +402,16 @@ class NemuIpcImpl:
 
     def convert_xy(self, x, y):
         """
-        Convert classic ADB coordinates to Nemu's
-        `self.height` must be updated before calling this method
+        Convert classic ADB coordinates (1280x720 logical space) to Nemu's physical coordinates.
+        `self.width` and `self.height` must be updated before calling this method.
 
         Returns:
             int, int
         """
+        if self.width > 0 and self.height > 0 and self.width >= self.height:
+            if self.width != 1280 or self.height != 720:
+                x = int(round(x * self.width / 1280.0))
+                y = int(round(y * self.height / 720.0))
         x, y = int(x), int(y)
         x, y = self.height - y, x
         return x, y
@@ -568,13 +572,20 @@ class NemuIpc(Platform):
         if not self.is_mumu_over_version_400:
             return super().check_mumu_app_keep_alive()
 
-        # Try existing settings first
+        # Try existing settings first (supports MuMu 12 v4 / MuMu 5 v15 instance names)
         if self.config.EmulatorInfo_path:
+            candidate_names = []
+            if self.config.EmulatorInfo_name:
+                candidate_names.append(self.config.EmulatorInfo_name)
             index = NemuIpcImpl.serial_to_id(self.serial)
             if index is not None:
+                for prefix in (f'MuMuPlayer-12.0-{index}', f'MuMuPlayer-15.0-{index}'):
+                    if prefix not in candidate_names:
+                        candidate_names.append(prefix)
+            for vm_name in candidate_names:
                 file = os.path.abspath(os.path.join(
-                    self.config.EmulatorInfo_path, f'../../vms/MuMuPlayer-12.0-{index}/configs/customer_config.json'))
-                if self.check_mumu_app_keep_alive_400(file):
+                    self.config.EmulatorInfo_path, f'../../vms/{vm_name}/configs/customer_config.json'))
+                if os.path.exists(file) and self.check_mumu_app_keep_alive_400(file):
                     return True
 
         # Search emulator instance

@@ -54,6 +54,7 @@ Emulator:
       MaaTouch,
     ]
   ScreenshotDedithering: false
+  HighResScaling: true
   AdbRestart: false
 EmulatorInfo:
   Emulator:
@@ -759,6 +760,7 @@ OpsiMeowfficerFarming:
   TargetZone:
     value: 0
 OpsiHazard1Leveling:
+  PermanentLeveling: false
   TargetZone:
     value: 0
     option: [ 0, 44, 22 ]

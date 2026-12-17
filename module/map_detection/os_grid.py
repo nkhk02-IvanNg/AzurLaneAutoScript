@@ -1,4 +1,5 @@
 from module.base.utils import *
+from module.logger import logger
 from module.map_detection.grid import Grid, GridInfo, GridPredictor
 from module.map_detection.utils_assets import ASSETS
 from module.os.assets import *
@@ -224,11 +225,47 @@ class OSGridPredictor(GridPredictor):
         'LoggingTower': TEMPLATE_LoggingTowerUpper,
     }
 
+    @staticmethod
+    def _count_akashi_green_pixels(rgb_image):
+        """
+        Count vivid mint/emerald green pixels characteristic of Akashi's hair & outfit
+        while excluding blue ocean, cyan towers, and red/yellow markers.
+        """
+        hsv = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2HSV)
+        h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+        r = rgb_image[:, :, 0].astype(np.int16)
+        g = rgb_image[:, :, 1].astype(np.int16)
+        b = rgb_image[:, :, 2].astype(np.int16)
+        green_mask = (
+            (h >= 42) & (h <= 92)
+            & (s >= 45) & (v >= 85)
+            & ((g - r) >= 15) & ((g - b) >= 5)
+        )
+        return int(np.count_nonzero(green_mask))
+
+    def predict_akashi_enhanced(self):
+        """
+        Expanded-window (identical 60px/grid scale) + green-color-verified relaxed Akashi matcher.
+        Catches Akashi during idle animation bobbing, mild homography drift, or high-res downscaling.
+        """
+        rgb_expanded = self.relative_crop((-0.65, -1.25, 0.65, 0.15), shape=(78, 84))
+        green_pixels = self._count_akashi_green_pixels(rgb_expanded)
+        if green_pixels < 18:
+            return False
+        gray_expanded = rgb2gray(rgb_expanded)
+        if TEMPLATE_SIREN_Akashi.match(gray_expanded, similarity=0.72):
+            logger.info(f'Enhanced Akashi match on {self.location} (green_pixels={green_pixels})')
+            return True
+        return False
+
     def predict_enemy_genre(self):
         image = rgb2gray(self.relative_crop((-0.5, -1, 0.5, 0), shape=(60, 60)))
         for name, template in self._os_template_enemy.items():
             if template.match(image):
                 return name
+
+        if self.predict_akashi_enhanced():
+            return 'Akashi'
 
         image = rgb2gray(self.relative_crop((-0.5, -2, 0.5, -1), shape=(60, 60)))
         for name, template in self._os_template_enemy_upper.items():

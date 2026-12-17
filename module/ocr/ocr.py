@@ -69,6 +69,15 @@ class Ocr:
 
         return image.astype(np.uint8)
 
+    def pre_process_relaxed(self, image):
+        """
+        Secondary contrast-relaxed preprocessing for borderline/high-res downscaled text
+        when the primary pass returns empty or unparseable output.
+        """
+        relaxed_threshold = min(230, int(self.threshold) + 28)
+        extracted = extract_letters(image, letter=self.letter, threshold=relaxed_threshold)
+        return extracted.astype(np.uint8)
+
     def after_process(self, result):
         """
         Args:
@@ -91,15 +100,27 @@ class Ocr:
         start_time = time.time()
 
         if direct_ocr:
-            image_list = [self.pre_process(i) for i in image]
+            crops = list(image)
         else:
-            image_list = [self.pre_process(crop(image, area)) for area in self.buttons]
+            crops = [crop(image, area) for area in self.buttons]
+        image_list = [self.pre_process(i) for i in crops]
 
         # This will show the images feed to OCR model
         # self.cnocr.debug(image_list)
 
         result_list = self.cnocr.atomic_ocr_for_single_lines(image_list, self.alphabet)
         result_list = [''.join(result) for result in result_list]
+
+        # Dual-pass fallback only for completely empty reads (helps 1080p downscale & low-contrast fonts)
+        empty_indices = [idx for idx, text in enumerate(result_list) if not text]
+        if empty_indices:
+            retry_images = [self.pre_process_relaxed(crops[idx]) for idx in empty_indices]
+            retry_results = self.cnocr.atomic_ocr_for_single_lines(retry_images, self.alphabet)
+            for idx, retry_text in zip(empty_indices, retry_results):
+                joined = ''.join(retry_text)
+                if joined:
+                    result_list[idx] = joined
+
         result_list = [self.after_process(result) for result in result_list]
 
         if len(self.buttons) == 1:
@@ -134,6 +155,14 @@ class OcrYuv(Ocr):
         letter_y = (np.ones(y.shape) * self.letter_y).astype(np.uint8)
         diff = cv2.absdiff(y, letter_y)
         diff = cv2.multiply(diff, 255.0 / self.threshold)
+        return diff
+
+    def pre_process_relaxed(self, image):
+        y = rgb2luma(image)
+        letter_y = (np.ones(y.shape) * self.letter_y).astype(np.uint8)
+        diff = cv2.absdiff(y, letter_y)
+        relaxed = min(230.0, float(self.threshold) + 28.0)
+        diff = cv2.multiply(diff, 255.0 / relaxed)
         return diff
 
 
@@ -191,10 +220,16 @@ class DigitCounter(Ocr):
         result_list = super().ocr(image, direct_ocr=direct_ocr)
         result = result_list[0] if isinstance(result_list, list) else result_list
 
-        result = re.search(r'(\d+)/(\d+)', result)
-        if result:
-            result = [int(s) for s in result.groups()]
-            current, total = int(result[0]), int(result[1])
+        match = re.search(r'(\d+)/(\d+)', result)
+        if not match:
+            crops = list(image) if direct_ocr else [crop(image, area) for area in self.buttons]
+            retry_images = [self.pre_process_relaxed(i) for i in crops]
+            retry_list = self.cnocr.atomic_ocr_for_single_lines(retry_images, self.alphabet)
+            retry_text = self.after_process(''.join(retry_list[0])) if retry_list else ''
+            match = re.search(r'(\d+)/(\d+)', retry_text)
+        if match:
+            parsed = [int(s) for s in match.groups()]
+            current, total = int(parsed[0]), int(parsed[1])
             current = min(current, total)
             return current, total - current, total
         else:

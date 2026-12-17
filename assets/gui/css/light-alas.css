@@ -152,3 +152,16 @@ pre.rich-traceback-code {
 [id^="pywebio-scope-group_"] > p + p {
     color: #777777;
 }
+
+:root {
+    --nd-card: #ffffff;
+    --nd-hero-bg: linear-gradient(135deg, #f0f7ff 0%, #f5f3ff 100%);
+    --nd-pill-bg: #f4f7fb;
+    --nd-track: #e6ecf5;
+    --nd-border: rgba(15, 23, 42, 0.09);
+    --nd-text: #1e293b;
+    --nd-muted: #64748b;
+    --nd-accent: #0284c7;
+    --nd-glow: rgba(56, 189, 248, 0.20);
+    --nd-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}

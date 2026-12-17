@@ -143,6 +143,10 @@
         "type": "checkbox",
         "value": false
       },
+      "HighResScaling": {
+        "type": "checkbox",
+        "value": true
+      },
       "AdbRestart": {
         "type": "checkbox",
         "value": false
@@ -9346,6 +9350,10 @@
       }
     },
     "OpsiHazard1Leveling": {
+      "PermanentLeveling": {
+        "type": "checkbox",
+        "value": false
+      },
       "TargetZone": {
         "type": "select",
         "value": 0,

@@ -489,6 +489,10 @@
       "name": "Image Color De-dithering",
       "help": "Enable when running Alas on phones"
     },
+    "HighResScaling": {
+      "name": "Auto 1080p / 16:9 High-Res Scaling",
+      "help": "Allow 1920x1080 and other 16:9 high-resolution displays with supersampled area downscaling, detail restoration, and automatic control coordinate scaling"
+    },
     "AdbRestart": {
       "name": "Try to restart adb when no device found",
       "help": ""
@@ -2654,6 +2658,10 @@
       "name": "CL1 leveling",
       "help": "Consume operation coins to gain a lot of experience and a little action points.\nRecommended to carry 1-2 pre-loaded CV to obtain the highest average hourly benefit.\n\nTo avoid being unable to buying goods from port shops, Alas will retain 100,000 operation coins\nSince buying action points at the mystery shop requires a large number of operation coins, this function will be supplemented by running meowfficer farming with overflow action points."
     },
+    "PermanentLeveling": {
+      "name": "Permanent CL1 Farming (Bypass Limits)",
+      "help": "Disabled by default. When enabled, bypasses yellow coin floor, 3000 AP cap, 200 AP preserve, forced Meowfficer Farming linkage, and Akashi purple coin block"
+    },
     "TargetZone": {
       "name": "Target Zone ID",
       "help": "Only attack target zone, which can be used to avoid the event that the map cannot be refreshed due to game bug",
@@ -3050,6 +3058,7 @@
       "Updating": "Waiting Update"
     },
     "MenuAlas": {
+      "Dashboard": "Dashboard",
       "Overview": "Overview",
       "Log": "Logs"
     },
