@@ -1,3 +1,5 @@
+import cv2
+
 from module.base.button import Button
 from module.base.decorator import cached_property
 from module.base.timer import Timer
@@ -209,6 +211,56 @@ class ModuleBase:
                 self.device.dump_hierarchy()
             yield self.device.image, self.device.hierarchy
 
+    def _match_high_res_scaled(self, button, offset, similarity, color_threshold=18):
+        """
+        Compensate for Unity dynamic font hinting at high resolutions (e.g. 1080p -> 720p),
+        where small CJK text strips can render ~3-5% wider/taller than 1.5x of 720p
+        (e.g. CLEAR_MODE_TITLE scores 0.70 at 1.00x but 0.95 at 1.04x).
+        Strictly guarded by RGB color similarity at the matched area.
+        """
+        if not isinstance(button, Button) or button.is_gif or not getattr(button, 'color', None):
+            return False
+        if len(button.area) != 4:
+            return False
+        bw = button.area[2] - button.area[0]
+        bh = button.area[3] - button.area[1]
+        if min(bw, bh) > 36 or max(bw, bh) > 220:
+            return False
+
+        button.ensure_template()
+        tpl = button.image
+        th, tw = tpl.shape[:2]
+
+        if isinstance(offset, tuple):
+            if len(offset) == 2:
+                off = np.array((-offset[0], -offset[1], offset[0], offset[1]))
+            else:
+                off = np.array(offset)
+        else:
+            off = np.array((-3, -offset, 3, offset))
+        image = crop(self.device.image, off + button.area, copy=False)
+        ih, iw = image.shape[:2]
+        eff_sim = max(0.78, similarity - 0.04)
+
+        for scale in (1.04, 0.96):
+            w = max(2, int(round(tw * scale)))
+            h = max(2, int(round(th * scale)))
+            if (w == tw and h == th) or w > iw or h > ih:
+                continue
+            scaled = cv2.resize(tpl, (w, h), interpolation=cv2.INTER_LINEAR)
+            res = cv2.matchTemplate(scaled, image, cv2.TM_CCOEFF_NORMED)
+            _, sim, _, point = cv2.minMaxLoc(res)
+            if sim > eff_sim:
+                dx = int(round(point[0] + (w - tw) / 2.0))
+                dy = int(round(point[1] + (h - th) / 2.0))
+                diff = off[:2] + np.array((dx, dy))
+                matched_area = area_offset(button.area, offset=diff)
+                matched_color = get_color(self.device.image, matched_area)
+                if color_similar(color1=matched_color, color2=button.color, threshold=color_threshold):
+                    button._button_offset = area_offset(button._button, diff)
+                    return True
+        return False
+
     def appear(self, button, offset=0, interval=0, similarity=0.85, threshold=10):
         """
         Args:
@@ -257,17 +309,17 @@ class ModuleBase:
             if not appear and isinstance(button, Button) and similarity >= 0.80 \
                     and getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0) \
                     and getattr(button, 'color', None):
-                bw = button.area[2] - button.area[0] if len(button.area) == 4 else 999
-                bh = button.area[3] - button.area[1] if len(button.area) == 4 else 999
-                # Tiny text strips (<=24px high/wide, e.g. 12px ZONE_DANGEROUS or 21px NAV_GENERAL)
-                # lose slightly more NCC under 1080p font hinting than large icons
-                relax = 0.11 if min(bw, bh) <= 24 else 0.06
-                if button.match(self.device.image, offset=offset, similarity=max(0.72, similarity - relax)):
-                    diff = np.subtract(button.button, button._button)[:2]
-                    matched_area = area_offset(button.area, offset=diff)
-                    matched_color = get_color(self.device.image, matched_area)
-                    if color_similar(color1=matched_color, color2=button.color, threshold=18):
-                        appear = True
+                appear = self._match_high_res_scaled(button, offset=offset, similarity=similarity, color_threshold=18)
+                if not appear:
+                    bw = button.area[2] - button.area[0] if len(button.area) == 4 else 999
+                    bh = button.area[3] - button.area[1] if len(button.area) == 4 else 999
+                    relax = 0.11 if min(bw, bh) <= 24 else 0.06
+                    if button.match(self.device.image, offset=offset, similarity=max(0.72, similarity - relax)):
+                        diff = np.subtract(button.button, button._button)[:2]
+                        matched_area = area_offset(button.area, offset=diff)
+                        matched_color = get_color(self.device.image, matched_area)
+                        if color_similar(color1=matched_color, color2=button.color, threshold=18):
+                            appear = True
         else:
             appear = button.appear_on(self.device.image, threshold=threshold)
 
@@ -305,6 +357,9 @@ class ModuleBase:
             eff_similarity = max(0.76, similarity - 0.04)
         appear = button.match_template_color(
             self.device.image, offset=offset, similarity=eff_similarity, threshold=threshold)
+        if not appear and getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0) and similarity >= 0.80:
+            appear = self._match_high_res_scaled(
+                button, offset=offset, similarity=similarity, color_threshold=threshold)
 
         if appear and interval:
             self.interval_timer[button.name].reset()
