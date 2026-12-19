@@ -72,7 +72,7 @@ class Selector():
         Returns:
             bool: False if cl1 is enable and item name is PurpleCoins (unless PermanentLeveling is enabled).
         """
-        if self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False):
+        if self.is_cl1_permanent:
             return True
         return not (self.is_cl1_enabled and item.name == 'PurpleCoins')
 

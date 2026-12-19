@@ -1,4 +1,4 @@
-import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=4';
+import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=5';
 
 export function createDashboardView(ctx) {
   let pollTimer = null;
@@ -156,9 +156,9 @@ export function createDashboardView(ctx) {
           <span class="toggle-dot"></span>1080p 自适应: ${sw.high_res_scaling ? '开' : '关'}
         </button>
         <button class="toggle-chip ${sw.permanent_cl1 ? 'on' : ''}" data-toggle-path="OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling" data-toggle-val="${sw.permanent_cl1 ? '0' : '1'}">
-          <span class="toggle-dot"></span>永久刷侵蚀1: ${sw.permanent_cl1 ? '开' : '关'}
+          <span class="toggle-dot"></span>无限侵蚀1双循环: ${sw.permanent_cl1 ? '开' : '关'}
         </button>
-        <button class="toggle-chip ${sw.akashi_scan ? 'on' : ''}" data-toggle-path="OpsiGeneral.OpsiGeneral.DoRandomEvent" data-toggle-val="${sw.akashi_scan ? '0' : '1'}">
+        <button class="toggle-chip ${sw.akashi_scan ? 'on' : ''}" data-toggle-path="OpsiGeneral.OpsiGeneral.DoRandomMapEvent" data-toggle-val="${sw.akashi_scan ? '0' : '1'}">
           <span class="toggle-dot"></span>绿猫扫描: ${sw.akashi_scan ? '开' : '关'}
         </button>
         <div style="flex:1"></div>

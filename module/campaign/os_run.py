@@ -41,14 +41,19 @@ class OSCampaignRun(OSMapOperation):
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
 
-    def _should_call_cl1(self):
+    def _should_call_cl1(self, campaign=None):
         if not self.config.is_task_enabled('OpsiHazard1Leveling'):
             return False
-        if self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False):
-            return True
-        return self.get_yellow_coins() > self.yellow_coins_preserve
+        checker = campaign if campaign is not None else self
+        if checker.is_cl1_permanent:
+            coins_preserve = checker.cl1_yellow_coins_preserve
+            if coins_preserve <= 0:
+                return True
+            return checker.get_yellow_coins() >= coins_preserve
+        return checker.get_yellow_coins() > checker.yellow_coins_preserve
 
     def opsi_meowfficer_farming(self):
+        campaign = None
         try:
             campaign = self.load_campaign()
             campaign.os_meowfficer_farming()
@@ -56,26 +61,33 @@ class OSCampaignRun(OSMapOperation):
             if get_os_reset_remain() > 0:
                 self.config.task_delay(server_update=True)
                 self.config.task_call('Reward')
-                if self._should_call_cl1():
+                if self._should_call_cl1(campaign):
                     self.config.task_call('OpsiHazard1Leveling')
             else:
                 logger.info('Just less than 1 day to OpSi reset, delay 2.5 hours')
                 self.config.task_delay(minute=150, server_update=True)
 
     def opsi_hazard1_leveling(self):
+        campaign = None
         try:
             campaign = self.load_campaign()
             campaign.os_hazard1_leveling()
         except ActionPointLimit:
-            self.config.task_delay(server_update=True)
+            checker = campaign if campaign is not None else self
+            if checker.is_cl1_permanent:
+                logger.info('Infinite CL1 depleted AP below 5; delay 120 min for natural recovery')
+                self.config.task_delay(minute=120, server_update=True)
+            else:
+                self.config.task_delay(server_update=True)
 
     def opsi_obscure(self):
+        campaign = None
         try:
             campaign = self.load_campaign()
             campaign.os_obscure()
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
-            if self._should_call_cl1():
+            if self._should_call_cl1(campaign):
                 self.config.task_call('OpsiHazard1Leveling')
 
     def opsi_month_boss(self):
@@ -86,12 +98,13 @@ class OSCampaignRun(OSMapOperation):
             self.config.opsi_task_delay(ap_limit=True)
 
     def opsi_abyssal(self):
+        campaign = None
         try:
             campaign = self.load_campaign()
             campaign.os_abyssal()
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
-            if self._should_call_cl1():
+            if self._should_call_cl1(campaign):
                 self.config.task_call('OpsiHazard1Leveling')
 
     def opsi_archive(self):
@@ -102,12 +115,13 @@ class OSCampaignRun(OSMapOperation):
             self.config.opsi_task_delay(ap_limit=True)
 
     def opsi_stronghold(self):
+        campaign = None
         try:
             campaign = self.load_campaign()
             campaign.os_stronghold()
         except ActionPointLimit:
             self.config.opsi_task_delay(ap_limit=True)
-            if self._should_call_cl1():
+            if self._should_call_cl1(campaign):
                 self.config.task_call('OpsiHazard1Leveling')
 
     def opsi_cross_month(self):

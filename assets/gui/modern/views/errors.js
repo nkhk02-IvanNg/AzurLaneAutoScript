@@ -1,4 +1,4 @@
-import { apiRequest, escHtml, formatBytes } from '../api.js?v=4';
+import { apiRequest, escHtml, formatBytes } from '../api.js?v=5';
 
 export function createErrorsView(ctx) {
   let errors = [];

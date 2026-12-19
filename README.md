@@ -2,7 +2,7 @@
 > **当前分支说明（初月誓约「红桥映雪」魔改 Fork）**
 > 本仓库基于官方 [LmeSzinc/AzurLaneAutoScript](https://github.com/LmeSzinc/AzurLaneAutoScript)（GPL-3.0）二次修改，并每 4 小时自动同步上游 `master`：
 > - **1080p 高清原生自适应**：告别 720p 模糊画面（`INTER_AREA` 下采样 + 动态字体 `±4%` 补偿 + 触控坐标反算）
-> - **侵蚀 1 永久刷开关**：可选解除原生黄币/行动力/短猫/明石限制（默认关闭）
+> - **无限侵蚀 1 双循环永动机**：可选解除港口 10 万黄币硬锁，启用「侵蚀 1 ⇄ 短猫/高难」双循环（黄币底线/行动力溢出上限可调，遵循自定义明石过滤器，残血续刷至 <5 点）
 > - **明石（绿猫）识别优化** + **低心情红脸弹窗止损** + **MuMu 闪退自动重启** + **Windows 桌面提醒与自动日志清理**
 > - **全新现代 WebUI & 初月誓约主题**：红衬白相间「红桥映雪」默认浅色 + 「夜雪绯伞」暗色、实时日志、全量配置搜索、异常截图灯箱（原版界面保留在 `/legacy/`）
 > - **切换方式**：修改 `config/deploy.yaml` 的 `Repository: https://github.com/nkhk02-IvanNg/AzurLaneAutoScript` 后重启 `Alas.exe`

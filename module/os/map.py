@@ -435,7 +435,7 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
         Keeping enough startup AP to run CL1.
         """
         if self.is_cl1_enabled and get_os_reset_remain() > 2 \
-                and self.get_yellow_coins() > self.yellow_coins_preserve:
+                and self.get_yellow_coins() >= self.cl1_yellow_coins_preserve:
             logger.info('Keep 1000 AP when CL1 available')
             if not self.action_point_check(1000):
                 self.config.opsi_task_delay(cl1_preserve=True)
@@ -960,8 +960,7 @@ class OSMap(OSFleet, Map, GlobeCamera, StrategicSearchHandler):
         if self.zone.is_port:
             logger.info('Current zone is a port, do not need rescan')
             return False
-        permanent_cl1 = bool(self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False))
-        if self.is_cl1_enabled and not permanent_cl1 and not self.config.is_task_enabled('OpsiMeowfficerFarming'):
+        if self.is_cl1_enabled and not self.is_cl1_permanent and not self.config.is_task_enabled('OpsiMeowfficerFarming'):
             return False
 
         for _ in range(5):

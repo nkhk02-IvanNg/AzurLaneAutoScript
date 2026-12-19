@@ -761,6 +761,8 @@ OpsiMeowfficerFarming:
     value: 0
 OpsiHazard1Leveling:
   PermanentLeveling: false
+  YellowCoinsPreserve: 15000
+  ActionPointOverflow: 3000
   TargetZone:
     value: 0
     option: [ 0, 44, 22 ]

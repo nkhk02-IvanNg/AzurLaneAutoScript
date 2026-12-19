@@ -1,4 +1,4 @@
-import { apiRequest, escHtml } from '../api.js?v=4';
+import { apiRequest, escHtml } from '../api.js?v=5';
 
 export function createSettingsView(ctx) {
   let schema = null;

@@ -605,7 +605,7 @@ async def api_instance_dashboard(request: Request) -> JSONResponse:
         "switches": {
             "high_res_scaling": bool(deep_get(config_data, ["Alas", "Emulator", "HighResScaling"], True)),
             "permanent_cl1": bool(deep_get(config_data, ["OpsiHazard1Leveling", "OpsiHazard1Leveling", "PermanentLeveling"], False)),
-            "akashi_scan": bool(deep_get(config_data, ["OpsiGeneral", "OpsiGeneral", "DoRandomEvent"], True)),
+            "akashi_scan": bool(deep_get(config_data, ["OpsiGeneral", "OpsiGeneral", "DoRandomMapEvent"], True)),
             "akashi_filter": str(deep_get(config_data, ["OpsiGeneral", "OpsiGeneral", "AkashiShopFilter"], "")),
         },
         "metrics": metrics,

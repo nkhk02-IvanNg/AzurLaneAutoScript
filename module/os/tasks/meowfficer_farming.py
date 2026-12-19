@@ -14,11 +14,13 @@ class OpsiMeowfficerFarming(OSMap):
         if self.is_cl1_enabled and self.config.OpsiMeowfficerFarming_ActionPointPreserve < 1000:
             logger.info('With CL1 leveling enabled, set action point preserve to 1000')
             self.config.OpsiMeowfficerFarming_ActionPointPreserve = 1000
-        preserve = min(self.get_action_point_limit(), self.config.OpsiMeowfficerFarming_ActionPointPreserve, 2000)
+        normal_preserve = min(self.get_action_point_limit(), self.config.OpsiMeowfficerFarming_ActionPointPreserve, 2000)
+        preserve = normal_preserve
+        yellow_coin_recovery = False
         if preserve == 0:
             self.config.override(OpsiFleet_Submarine=False)
         if self.is_cl1_enabled:
-            permanent_cl1 = bool(self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False))
+            permanent_cl1 = self.is_cl1_permanent
             if permanent_cl1:
                 self.config.override(
                     OpsiGeneral_DoRandomMapEvent=True,
@@ -40,6 +42,14 @@ class OpsiMeowfficerFarming(OSMap):
                 logger.info(f'Having task cooling down, delay OpsiMeowfficerFarming after it')
                 self.config.task_delay(target=cd.next_run)
                 self.config.task_stop()
+            coins_preserve = self.cl1_yellow_coins_preserve
+            if permanent_cl1 and coins_preserve > 0 and self.get_yellow_coins() < coins_preserve:
+                yellow_coin_recovery = True
+                preserve = min(normal_preserve, 200)
+                logger.info(
+                    f'CL1 yellow coin recovery active (< {coins_preserve}): '
+                    f'temporarily lowering AP preserve from {normal_preserve} to {preserve}'
+                )
         if self.is_in_opsi_explore():
             logger.warning(f'OpsiExplore is still running, cannot do {self.config.task.command}')
             self.config.task_delay(server_update=True)
@@ -59,7 +69,7 @@ class OpsiMeowfficerFarming(OSMap):
                 # When not running CL1 and use oil
                 keep_current_ap = True
                 check_rest_ap = True
-                if self.is_cl1_enabled and self.get_yellow_coins() >= self.yellow_coins_preserve:
+                if self.is_cl1_enabled and self.get_yellow_coins() >= self.cl1_yellow_coins_preserve:
                     check_rest_ap = False
                 if not self.is_cl1_enabled and self.config.OpsiGeneral_BuyActionPointLimit > 0:
                     keep_current_ap = False
@@ -82,6 +92,14 @@ class OpsiMeowfficerFarming(OSMap):
                         submarine_call=self.config.OpsiFleet_Submarine)
                     self.run_auto_search()
                     self.handle_after_auto_search()
+                    if yellow_coin_recovery and self.get_yellow_coins() >= self.cl1_yellow_coins_preserve:
+                        logger.info(
+                            f'CL1 yellow coin recovery completed (>= {self.cl1_yellow_coins_preserve}); '
+                            f'restoring AP preserve to {normal_preserve}'
+                        )
+                        yellow_coin_recovery = False
+                        preserve = normal_preserve
+                        ap_checked = False
                     self.config.check_task_switch()
             else:
                 zones = self.zone_select(hazard_level=self.config.OpsiMeowfficerFarming_HazardLevel) \
@@ -97,4 +115,12 @@ class OpsiMeowfficerFarming(OSMap):
                     submarine_call=self.config.OpsiFleet_Submarine)
                 self.run_auto_search()
                 self.handle_after_auto_search()
+                if yellow_coin_recovery and self.get_yellow_coins() >= self.cl1_yellow_coins_preserve:
+                    logger.info(
+                        f'CL1 yellow coin recovery completed (>= {self.cl1_yellow_coins_preserve}); '
+                        f'restoring AP preserve to {normal_preserve}'
+                    )
+                    yellow_coin_recovery = False
+                    preserve = normal_preserve
+                    ap_checked = False
                 self.config.check_task_switch()

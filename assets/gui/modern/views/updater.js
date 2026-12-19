@@ -1,4 +1,4 @@
-import { apiRequest, escHtml } from '../api.js?v=4';
+import { apiRequest, escHtml } from '../api.js?v=5';
 
 export function createUpdaterView(ctx) {
   let data = null;

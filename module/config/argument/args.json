@@ -9354,6 +9354,14 @@
         "type": "checkbox",
         "value": false
       },
+      "YellowCoinsPreserve": {
+        "type": "input",
+        "value": 15000
+      },
+      "ActionPointOverflow": {
+        "type": "input",
+        "value": 3000
+      },
       "TargetZone": {
         "type": "select",
         "value": 0,

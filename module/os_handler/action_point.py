@@ -333,7 +333,7 @@ class ActionPointHandler(UI, MapEventHandler):
             if self.handle_map_event():
                 continue
 
-    def handle_action_point(self, zone, pinned, cost=None, keep_current_ap=True, check_rest_ap=False):
+    def handle_action_point(self, zone, pinned, cost=None, keep_current_ap=True, check_rest_ap=False, min_cost=None):
         """
         Args:
             zone (Zone): Zone to enter.
@@ -343,6 +343,7 @@ class ActionPointHandler(UI, MapEventHandler):
                 when it is not enough for tomorrow's daily.
             check_rest_ap (bool): Skip keep_current_ap if the sum of current action points and rest action points
                 that can be obtained today exceeds 200.
+            min_cost (int, optional): Minimum action points required to proceed when total AP is below ``cost``.
 
         Returns:
             bool: If handled.
@@ -360,6 +361,7 @@ class ActionPointHandler(UI, MapEventHandler):
         self.action_point_safe_get()
         if cost is None:
             cost = self.action_point_get_cost(zone, pinned)
+        effective_min_cost = cost if min_cost is None else min(cost, min_cost)
         buy_checked = False
 
         # Check the rest action points
@@ -394,9 +396,9 @@ class ActionPointHandler(UI, MapEventHandler):
                 else:
                     buy_checked = True
 
-            # Recheck if total ap is less than cost
+            # Recheck if total ap is less than minimum cost
             # If it is, skip using boxes
-            if self._action_point_total < cost:
+            if self._action_point_total < effective_min_cost:
                 logger.info('Not having enough action points')
                 self.action_point_quit()
                 raise ActionPointLimit
@@ -416,11 +418,27 @@ class ActionPointHandler(UI, MapEventHandler):
                     self.action_point_set_button(box[0])
                     self.action_point_use()
                     continue
+                elif self._action_point_current >= effective_min_cost \
+                        and (not keep_current_ap or self._action_point_total > self.config.OS_ACTION_POINT_PRESERVE):
+                    logger.info(
+                        f'AP below target ({cost}) and preserve={self.config.OS_ACTION_POINT_PRESERVE}, '
+                        f'continue with current AP={self._action_point_current} (>= {effective_min_cost})'
+                    )
+                    self.action_point_quit()
+                    return True
                 else:
                     logger.info(f'Reach the limit of action points, preserve={self.config.OS_ACTION_POINT_PRESERVE}')
                     self.action_point_quit()
                     raise ActionPointLimit
             else:
+                if self._action_point_current >= effective_min_cost \
+                        and (not keep_current_ap or self._action_point_total > self.config.OS_ACTION_POINT_PRESERVE):
+                    logger.info(
+                        f'No more AP boxes, continue with current AP={self._action_point_current} '
+                        f'(>= {effective_min_cost}, target={cost})'
+                    )
+                    self.action_point_quit()
+                    return True
                 logger.info('No more action point boxes')
                 self.action_point_quit()
                 raise ActionPointLimit
@@ -448,7 +466,7 @@ class ActionPointHandler(UI, MapEventHandler):
             if self.appear_then_click(AUTO_SEARCH_REWARD, offset=(50, 50)):
                 continue
 
-    def action_point_set(self, zone=None, pinned=None, cost=None, keep_current_ap=True, check_rest_ap=False):
+    def action_point_set(self, zone=None, pinned=None, cost=None, keep_current_ap=True, check_rest_ap=False, min_cost=None):
         """
         Args:
             zone (Zone): Zone to enter.
@@ -458,6 +476,7 @@ class ActionPointHandler(UI, MapEventHandler):
                 when it not enough for tomorrow's daily
             check_rest_ap (bool): Skip keep_current_ap if the sum of current action points and rest action points
                 that can be obtained today exceeds 200.
+            min_cost (int, optional): Minimum action points required to proceed when total AP is below ``cost``.
 
         Returns:
             bool: If handled.
@@ -466,7 +485,7 @@ class ActionPointHandler(UI, MapEventHandler):
             ActionPointLimit: If not having enough action points.
         """
         self.action_point_enter()
-        if not self.handle_action_point(zone, pinned, cost, keep_current_ap, check_rest_ap):
+        if not self.handle_action_point(zone, pinned, cost, keep_current_ap, check_rest_ap, min_cost=min_cost):
             return False
 
         # wait until AP popup closed

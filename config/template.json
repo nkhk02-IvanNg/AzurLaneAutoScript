@@ -1915,6 +1915,8 @@
     },
     "OpsiHazard1Leveling": {
       "PermanentLeveling": false,
+      "YellowCoinsPreserve": 15000,
+      "ActionPointOverflow": 3000,
       "TargetZone": 0
     },
     "OpsiFleet": {

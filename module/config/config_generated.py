@@ -446,6 +446,8 @@ class GeneratedConfig:
 
     # Group `OpsiHazard1Leveling`
     OpsiHazard1Leveling_PermanentLeveling = False
+    OpsiHazard1Leveling_YellowCoinsPreserve = 15000
+    OpsiHazard1Leveling_ActionPointOverflow = 3000
     OpsiHazard1Leveling_TargetZone = 0  # 0, 44, 22
 
     # Group `IslandGeneral`

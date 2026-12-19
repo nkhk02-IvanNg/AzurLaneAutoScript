@@ -37,6 +37,31 @@ class OSStatus(UI):
         return self.config.is_task_enabled('OpsiHazard1Leveling')
 
     @property
+    def is_cl1_permanent(self) -> bool:
+        return bool(self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.PermanentLeveling', False))
+
+    @staticmethod
+    def _safe_non_negative_int(value, default: int) -> int:
+        try:
+            return max(0, int(float(value)))
+        except (TypeError, ValueError):
+            return default
+
+    @property
+    def cl1_yellow_coins_preserve(self) -> int:
+        if self.is_cl1_permanent:
+            val = self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.YellowCoinsPreserve', 15000)
+            return self._safe_non_negative_int(val, 15000)
+        return self.yellow_coins_preserve
+
+    @property
+    def cl1_ap_overflow(self) -> int:
+        if self.is_cl1_permanent:
+            val = self.config.cross_get('OpsiHazard1Leveling.OpsiHazard1Leveling.ActionPointOverflow', 3000)
+            return self._safe_non_negative_int(val, 3000)
+        return 3000
+
+    @property
     def nearest_task_cooling_down(self) -> t.Optional[Function]:
         """
         If having any tasks cooling down,

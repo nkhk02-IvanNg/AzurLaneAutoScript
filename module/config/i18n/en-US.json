@@ -2659,8 +2659,16 @@
       "help": "Consume operation coins to gain a lot of experience and a little action points.\nRecommended to carry 1-2 pre-loaded CV to obtain the highest average hourly benefit.\n\nTo avoid being unable to buying goods from port shops, Alas will retain 100,000 operation coins\nSince buying action points at the mystery shop requires a large number of operation coins, this function will be supplemented by running meowfficer farming with overflow action points."
     },
     "PermanentLeveling": {
-      "name": "Permanent CL1 Farming (Bypass Limits)",
-      "help": "Disabled by default. When enabled, bypasses yellow coin floor, 3000 AP cap, 200 AP preserve, forced Meowfficer Farming linkage, and Akashi purple coin block"
+      "name": "Infinite CL1 Dual-Loop Mode",
+      "help": "Disabled by default. Unlocks the 100k port-shop yellow coin lock and runs the full CL1 <-> Meowfficer/high-tier dual loop using custom yellow coin floor and AP overflow thresholds, follows your AkashiShopFilter in OpsiGeneral, and continues running CL1 down to <5 AP."
+    },
+    "YellowCoinsPreserve": {
+      "name": "Dual-Loop Yellow Coin Floor",
+      "help": "Effective only when Infinite CL1 Dual-Loop Mode is enabled. Default: 15000 (decoupled from the 100k port-shop limit). Hands off to Meowfficer Farming to refill coins when below this floor, then resumes CL1. Set 0 to disable the floor."
+    },
+    "ActionPointOverflow": {
+      "name": "AP Overflow Handoff Cap",
+      "help": "Effective only when Infinite CL1 Dual-Loop Mode is enabled. Default: 3000. Hands off to Meowfficer Farming / Abyssal / Stronghold / Obscure when total AP reaches this cap to convert AP back into yellow coins and plates. Set 0 to disable overflow handoff."
     },
     "TargetZone": {
       "name": "Target Zone ID",
