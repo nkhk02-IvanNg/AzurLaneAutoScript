@@ -55,11 +55,14 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
         return bool(getattr(self.config, 'Emulator_HighResScaling', True))
 
     def _update_screen_scale(self, width, height):
+        from module.base.button import Button
         self.raw_screen_size = (int(width), int(height))
         if width == 1280 and height == 720:
             self.screen_scale = (1.0, 1.0)
+            Button._high_res_active = False
         else:
             self.screen_scale = (width / 1280.0, height / 720.0)
+            Button._high_res_active = True
 
     def scale_point(self, x, y):
         """

@@ -11,6 +11,8 @@ from module.logger import logger
 
 
 class Button(Resource):
+    _high_res_active = False
+
     def __init__(self, area, color, button, file=None, name=None):
         """Initialize a Button instance.
 
@@ -199,6 +201,49 @@ class Button(Resource):
         self._match_binary_init = False
         self._match_luma_init = False
 
+    def _match_scaled_fallback(self, image_full, image_crop, off, template, similarity,
+                               is_luma=False, is_binary=False, color_threshold=18):
+        """
+        Compensate for Unity high-res (e.g. 1080p -> 720p) dynamic font/UI scaling
+        where compact buttons/text strips render ~3-5% larger/smaller than 1.5x of 720p.
+        For RGB matching, strictly guarded by RGB color match; for luma/binary, requires full `similarity`.
+        """
+        if not Button._high_res_active or self.is_gif or not (0.78 <= similarity <= 0.90):
+            return False
+        if len(self.area) != 4:
+            return False
+        th, tw = template.shape[:2]
+        max_min_dim = 44 if (is_luma or is_binary) else 36
+        if min(tw, th) > max_min_dim or max(tw, th) > 220:
+            return False
+
+        ih, iw = image_crop.shape[:2]
+        eff_sim = similarity if (is_luma or is_binary) else max(0.78, similarity - 0.04)
+
+        for scale in (1.04, 0.96):
+            w = max(2, int(round(tw * scale)))
+            h = max(2, int(round(th * scale)))
+            if (w == tw and h == th) or w > iw or h > ih:
+                continue
+            interp = cv2.INTER_NEAREST if is_binary else cv2.INTER_LINEAR
+            scaled = cv2.resize(template, (w, h), interpolation=interp)
+            res = cv2.matchTemplate(scaled, image_crop, cv2.TM_CCOEFF_NORMED)
+            _, sim, _, point = cv2.minMaxLoc(res)
+            if sim > eff_sim:
+                dx = int(round(point[0] + (w - tw) / 2.0))
+                dy = int(round(point[1] + (h - th) / 2.0))
+                diff = off[:2] + np.array((dx, dy))
+                if not is_luma and not is_binary:
+                    if not getattr(self, 'color', None):
+                        continue
+                    matched_area = area_offset(self.area, offset=diff)
+                    matched_color = get_color(image_full, matched_area)
+                    if not color_similar(color1=matched_color, color2=self.color, threshold=color_threshold):
+                        continue
+                self._button_offset = area_offset(self._button, diff)
+                return True
+        return False
+
     def match(self, image, offset=30, similarity=0.85):
         """Detects button by template matching. To Some button, its location may not be static.
 
@@ -219,21 +264,24 @@ class Button(Resource):
                 offset = np.array(offset)
         else:
             offset = np.array((-3, -offset, 3, offset))
-        image = crop(image, offset + self.area, copy=False)
+        image_crop = crop(image, offset + self.area, copy=False)
 
         if self.is_gif:
             for template in self.image:
-                res = cv2.matchTemplate(template, image, cv2.TM_CCOEFF_NORMED)
+                res = cv2.matchTemplate(template, image_crop, cv2.TM_CCOEFF_NORMED)
                 _, sim, _, point = cv2.minMaxLoc(res)
                 self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
                 if sim > similarity:
                     return True
             return False
         else:
-            res = cv2.matchTemplate(self.image, image, cv2.TM_CCOEFF_NORMED)
+            res = cv2.matchTemplate(self.image, image_crop, cv2.TM_CCOEFF_NORMED)
             _, sim, _, point = cv2.minMaxLoc(res)
             self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
-            return sim > similarity
+            if sim > similarity:
+                return True
+            return self._match_scaled_fallback(
+                image, image_crop, offset, self.image, similarity=similarity, is_luma=False, is_binary=False)
 
     def match_binary(self, image, offset=30, similarity=0.85):
         """Detects button by template matching. To Some button, its location may not be static.
@@ -257,12 +305,12 @@ class Button(Resource):
                 offset = np.array(offset)
         else:
             offset = np.array((-3, -offset, 3, offset))
-        image = crop(image, offset + self.area, copy=False)
+        image_crop = crop(image, offset + self.area, copy=False)
 
         if self.is_gif:
             for template in self.image_binary:
                 # graying
-                image_gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+                image_gray = cv2.cvtColor(image_crop, cv2.COLOR_BGR2GRAY)
                 # binarization
                 _, image_binary = cv2.threshold(image_gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
                 # template matching
@@ -274,14 +322,17 @@ class Button(Resource):
             return False
         else:
             # graying
-            image_gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            image_gray = cv2.cvtColor(image_crop, cv2.COLOR_BGR2GRAY)
             # binarization
             _, image_binary = cv2.threshold(image_gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
             # template matching
             res = cv2.matchTemplate(self.image_binary, image_binary, cv2.TM_CCOEFF_NORMED)
             _, sim, _, point = cv2.minMaxLoc(res)
             self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
-            return sim > similarity
+            if sim > similarity:
+                return True
+            return self._match_scaled_fallback(
+                image, image_binary, offset, self.image_binary, similarity=similarity, is_luma=False, is_binary=True)
 
     def match_luma(self, image, offset=30, similarity=0.85):
         """
@@ -305,22 +356,26 @@ class Button(Resource):
                 offset = np.array(offset)
         else:
             offset = np.array((-3, -offset, 3, offset))
-        image = crop(image, offset + self.area, copy=False)
+        image_crop = crop(image, offset + self.area, copy=False)
 
         if self.is_gif:
-            image_luma = rgb2luma(image)
+            image_luma = rgb2luma(image_crop)
             for template in self.image_luma:
                 res = cv2.matchTemplate(template, image_luma, cv2.TM_CCOEFF_NORMED)
                 _, sim, _, point = cv2.minMaxLoc(res)
                 self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
                 if sim > similarity:
                     return True
+            return False
         else:
-            image_luma = rgb2luma(image)
+            image_luma = rgb2luma(image_crop)
             res = cv2.matchTemplate(self.image_luma, image_luma, cv2.TM_CCOEFF_NORMED)
             _, sim, _, point = cv2.minMaxLoc(res)
             self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
-            return sim > similarity
+            if sim > similarity:
+                return True
+            return self._match_scaled_fallback(
+                image, image_luma, offset, self.image_luma, similarity=similarity, is_luma=True, is_binary=False)
 
     def match_template_color(self, image, offset=(20, 20), similarity=0.85, threshold=30):
         """

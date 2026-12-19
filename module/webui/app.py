@@ -1603,6 +1603,11 @@ def startup():
         task_handler.add(updater.check_update, updater.delay)
     task_handler.add(updater.schedule_update(), 86400)
     task_handler.start()
+    try:
+        from module.webui.log_maintenance import cleanup_old_logs
+        threading.Thread(target=cleanup_old_logs, daemon=True).start()
+    except Exception as exc:
+        logger.warning(f"Startup log maintenance skipped: {exc}")
     if State.deploy_config.DiscordRichPresence:
         init_discord_rpc()
     if State.deploy_config.StartOcrServer:

@@ -1,10 +1,11 @@
+from datetime import datetime, timedelta
 from scipy import signal
 
 from module.base.base import ModuleBase
 from module.base.button import Button
 from module.base.timer import Timer
 from module.base.utils import *
-from module.exception import GameNotRunningError
+from module.exception import GameNotRunningError, ScriptEnd
 from module.handler.assets import *
 from module.logger import logger
 from module.os_handler.assets import CLICK_SAFE_AREA as OS_CLICK_SAFE_AREA
@@ -184,15 +185,106 @@ class InfoHandler(ModuleBase):
 
         return appear
 
+    _low_emotion_ocr_timer = Timer(2)
+
+    def _read_popup_body_text(self):
+        """
+        OCR the text lines inside a standard game confirmation popup (x=360..920, y=260..470).
+        Only invoked when both POPUP_CONFIRM and POPUP_CANCEL are visibly on screen.
+        """
+        from module.ocr.ocr import Ocr
+        sub = self.image_crop((360, 260, 920, 470), copy=False)
+        gray = cv2.cvtColor(sub, cv2.COLOR_RGB2GRAY)
+        med = float(np.median(gray))
+        row_diff = (np.abs(gray.astype(np.int16) - med) > 45).sum(axis=1)
+        lines = []
+        in_line = False
+        start_y = 0
+        for y, cnt in enumerate(row_diff):
+            if cnt > 12 and not in_line:
+                start_y = y
+                in_line = True
+            elif cnt <= 12 and in_line:
+                if y - start_y >= 10:
+                    lines.append((260 + start_y, 260 + y))
+                in_line = False
+        if in_line and (len(row_diff) - start_y) >= 10:
+            lines.append((260 + start_y, 260 + len(row_diff)))
+        if not lines:
+            return ''
+
+        letter = (230, 230, 230) if med < 128 else (80, 80, 80)
+        texts = []
+        for y1, y2 in lines[:3]:
+            area = (360, max(260, y1 - 4), 920, min(470, y2 + 4))
+            btn = Button(area=area, color=(), button=area, name='LOW_EMOTION_POPUP')
+            ocr = Ocr(btn, lang='cnocr', letter=letter, threshold=128, name='LOW_EMOTION_POPUP')
+            text = ocr.ocr(self.device.image)
+            if text:
+                texts.append(str(text))
+        return ' '.join(texts)
+
     def handle_combat_low_emotion(self):
-        if not self.emotion.is_ignore:
+        if self.emotion.is_ignore:
+            result = self.handle_popup_confirm('IGNORE_LOW_EMOTION')
+            if result:
+                # Avoid clicking AUTO_SEARCH_MAP_OPTION_OFF
+                self.interval_reset(AUTO_SEARCH_MAP_OPTION_OFF)
+            return result
+
+        # Non-ignore (calculate) mode: detect unexpected low-emotion red-face popup,
+        # click Cancel to protect affinity, calibrate morale to 0, and delay task cleanly.
+        if not self._low_emotion_ocr_timer.reached():
+            return False
+        if not (self.appear(POPUP_CONFIRM, offset=self._popup_offset)
+                and self.appear(POPUP_CANCEL, offset=self._popup_offset)):
             return False
 
-        result = self.handle_popup_confirm('IGNORE_LOW_EMOTION')
-        if result:
-            # Avoid clicking AUTO_SEARCH_MAP_OPTION_OFF
-            self.interval_reset(AUTO_SEARCH_MAP_OPTION_OFF)
-        return result
+        self._low_emotion_ocr_timer.reset()
+        try:
+            body_text = self._read_popup_body_text()
+        except Exception as e:
+            logger.warning(f'Low-emotion popup OCR check skipped: {e}')
+            return False
+
+        low_keywords = ('低心情', '心情状态', '心情低', '好感', '减半', 'morale', 'affinity', 'コンディション')
+        text_lower = body_text.lower()
+        if not any(kw in text_lower for kw in low_keywords):
+            return False
+
+        logger.warning(f'Unexpected low-emotion popup detected: {body_text}')
+        self.handle_popup_cancel('LOW_EMOTION_STOP', interval=0)
+
+        # Determine which fleet triggered the popup
+        if any(k in text_lower for k in ('二舰队', '第二', 'fleet 2', 'fleet2')):
+            target_fleets = [2]
+        elif any(k in text_lower for k in ('一舰队', '第一', 'fleet 1', 'fleet1')):
+            target_fleets = [1]
+        else:
+            target_fleets = [1]
+
+        # Calibrate stored morale to 0 and compute recovery delay
+        self.emotion.update()
+        now = datetime.now()
+        recovered_candidates = [now + timedelta(minutes=30)]
+        for idx in target_fleets:
+            fleet = self.emotion.fleets[idx - 1]
+            fleet.current = 0
+            try:
+                rec = fleet.get_recovered(expected_reduce=self.emotion.reduce_per_battle_before_entering)
+                if rec > now:
+                    recovered_candidates.append(rec)
+            except Exception as e:
+                logger.warning(f'Unable to calculate exact recovery time for fleet {idx}: {e}')
+                recovered_candidates.append(now + timedelta(minutes=60))
+        self.emotion.record()
+        self.emotion.show()
+
+        delay_target = max(recovered_candidates)
+        logger.warning(f'Low-emotion stop-loss triggered: calibrated fleet {target_fleets} to 0, '
+                       f'delaying task until {delay_target}')
+        self.config.task_delay(target=delay_target)
+        raise ScriptEnd('Low emotion popup stop-loss')
 
     def handle_use_data_key(self):
         if not self.config.USE_DATA_KEY:
@@ -445,6 +537,9 @@ class InfoHandler(ModuleBase):
             return True
         return False
 
+    _story_multi_clear_count = 0
+    _story_multi_clear_timer = Timer(60)
+
     def story_skip(self, drop=None):
         """
         2023.09.14 Story options changed with big white options in the middle,
@@ -473,6 +568,21 @@ class InfoHandler(ModuleBase):
                         select = options[self.config.STORY_OPTION]
                     except IndexError:
                         select = options[0]
+                    # OpSi scanning devices can spawn 6-15 sequential TB "了解" prompts
+                    # alternating CLICK_SAFE_AREA and STORY_OPTION_1_OF_1; allow bounded clearing
+                    # so legitimate chains don't trip the 6x2 anti-loop threshold.
+                    if not self.config.STORY_ALLOW_SKIP and options_count == 1:
+                        rec = list(getattr(self.device, 'click_record', []))
+                        if rec.count(str(select)) >= 4 and rec.count(str(OS_CLICK_SAFE_AREA)) >= 4:
+                            if self._story_multi_clear_timer.reached():
+                                self._story_multi_clear_count = 0
+                                self._story_multi_clear_timer.reset()
+                            if self._story_multi_clear_count < 2:
+                                self._story_multi_clear_count += 1
+                                self.device.click_record_remove(select)
+                                self.device.click_record_remove(OS_CLICK_SAFE_AREA)
+                                logger.info(f'OpSi sequential TB dialog guard: cleared click_record '
+                                            f'({self._story_multi_clear_count}/2)')
                     self.device.click(select)
                     self._story_option_timer.reset()
                     self.story_popup_timeout.reset()

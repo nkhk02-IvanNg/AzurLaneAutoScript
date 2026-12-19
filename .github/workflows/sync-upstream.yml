@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: sync-upstream-alas
@@ -24,6 +25,8 @@ jobs:
           ref: master
 
       - name: Fetch and merge upstream master
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -31,18 +34,48 @@ jobs:
           git remote add upstream https://github.com/LmeSzinc/AzurLaneAutoScript.git
           git fetch upstream master
 
+          ALERT_TITLE="[Sync Alert] 上游 ALAS 自动同步存在合并冲突"
+          EXISTING_ISSUE=$(gh issue list --state open --search "in:title \"${ALERT_TITLE}\"" --json number --jq '.[0].number // empty')
+
           if git merge-base --is-ancestor upstream/master HEAD; then
             echo "Already up to date with LmeSzinc/AzurLaneAutoScript:master."
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue close "$EXISTING_ISSUE" --comment "上游更新已同步完毕，冲突已解决。"
+            fi
             exit 0
           fi
 
-          echo "New upstream commits detected, merging into fork master..."
+          UPSTREAM_SHA=$(git rev-parse --short upstream/master)
+          echo "New upstream commits detected (${UPSTREAM_SHA}), merging into fork master..."
           if git merge --no-edit -m "Merge upstream LmeSzinc/AzurLaneAutoScript:master" upstream/master; then
             git push origin master
             echo "Successfully merged and pushed upstream updates!"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue close "$EXISTING_ISSUE" --comment "上游提交 \`${UPSTREAM_SHA}\` 已成功自动合并，同步已恢复正常。"
+            fi
           else
-            echo "::error::Merge conflict detected with upstream master. Aborting merge to keep repository clean."
+            CONFLICTS=$(git diff --name-only --diff-filter=U | sed 's/^/- `/' | sed 's/$/`/')
+            echo "::error::Merge conflict detected with upstream master (${UPSTREAM_SHA}). Aborting merge to keep repository clean."
             git status --short
             git merge --abort
+
+            BODY=$(cat <<EOF
+          自动合并上游 \`LmeSzinc/AzurLaneAutoScript:master\`（最新提交 \`${UPSTREAM_SHA}\`）时发生冲突，已安全中止合并以保护本地仓库。
+
+          ### 冲突文件
+          ${CONFLICTS:-"- （请查看 Actions 日志）"}
+
+          ### 触发运行
+          ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          解决冲突并推送到 \`master\` 后，下次同步成功会自动关闭此 Issue。
+          EOF
+            )
+
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" --body "$BODY"
+            else
+              gh issue create --title "$ALERT_TITLE" --body "$BODY"
+            fi
             exit 1
           fi

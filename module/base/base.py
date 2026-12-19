@@ -304,22 +304,23 @@ class ModuleBase:
         elif offset:
             if isinstance(offset, bool):
                 offset = self.config.BUTTON_OFFSET
+            is_high_res = getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0)
+            if is_high_res and isinstance(button, Button):
+                Button._high_res_active = True
             appear = button.match(self.device.image, offset=offset, similarity=similarity)
             # High-res (e.g. 1080p -> 720p) small-text font hinting tolerance, strictly guarded by RGB color match
             if not appear and isinstance(button, Button) and similarity >= 0.80 \
-                    and getattr(self.device, 'screen_scale', (1.0, 1.0)) != (1.0, 1.0) \
+                    and is_high_res \
                     and getattr(button, 'color', None):
-                appear = self._match_high_res_scaled(button, offset=offset, similarity=similarity, color_threshold=18)
-                if not appear:
-                    bw = button.area[2] - button.area[0] if len(button.area) == 4 else 999
-                    bh = button.area[3] - button.area[1] if len(button.area) == 4 else 999
-                    relax = 0.11 if min(bw, bh) <= 24 else 0.06
-                    if button.match(self.device.image, offset=offset, similarity=max(0.72, similarity - relax)):
-                        diff = np.subtract(button.button, button._button)[:2]
-                        matched_area = area_offset(button.area, offset=diff)
-                        matched_color = get_color(self.device.image, matched_area)
-                        if color_similar(color1=matched_color, color2=button.color, threshold=18):
-                            appear = True
+                bw = button.area[2] - button.area[0] if len(button.area) == 4 else 999
+                bh = button.area[3] - button.area[1] if len(button.area) == 4 else 999
+                relax = 0.11 if min(bw, bh) <= 24 else 0.06
+                if button.match(self.device.image, offset=offset, similarity=max(0.72, similarity - relax)):
+                    diff = np.subtract(button.button, button._button)[:2]
+                    matched_area = area_offset(button.area, offset=diff)
+                    matched_color = get_color(self.device.image, matched_area)
+                    if color_similar(color1=matched_color, color2=button.color, threshold=18):
+                        appear = True
         else:
             appear = button.appear_on(self.device.image, threshold=threshold)
 

@@ -242,8 +242,10 @@ def compute_fleet_morale(config_data: Dict[str, Any], now: Optional[datetime] = 
             seen.add(dedup_key)
 
             recover_mode = deep_get(config_data, [task_key, "Emotion", f"Fleet{idx}Recover"], "dormitory_floor_1")
+            control_mode = deep_get(config_data, [task_key, "Emotion", f"Fleet{idx}Control"], "prevent_green_face")
             oath = bool(deep_get(config_data, [task_key, "Emotion", f"Fleet{idx}Oath"], False))
             rate = recover_rates.get(recover_mode, 30.0) + (10.0 if oath else 0.0)
+            max_morale = 119 if recover_mode == "not_in_dormitory" else 150
 
             rec_dt = record if isinstance(record, datetime) else None
             if rec_dt is None:
@@ -253,7 +255,7 @@ def compute_fleet_morale(config_data: Dict[str, Any], now: Optional[datetime] = 
                     rec_dt = now
 
             elapsed_hours = max(0.0, (now - rec_dt).total_seconds() / 3600.0)
-            current = min(150, int(round(_safe_int(base_val, 150) + elapsed_hours * rate)))
+            current = min(max_morale, int(round(_safe_int(base_val, max_morale) + elapsed_hours * rate)))
             current = max(0, current)
 
             if current >= 120:
@@ -267,11 +269,16 @@ def compute_fleet_morale(config_data: Dict[str, Any], now: Optional[datetime] = 
                 tier_label = "心情偏低"
 
             results.append({
+                "task_key": task_key,
+                "fleet_idx": idx,
+                "fleet_no": fleet_no,
+                "recover_mode": recover_mode,
+                "control_mode": control_mode,
                 "title": f"{task_label} · {stage}" if stage else task_label,
                 "fleet_label": f"编队 {fleet_no}",
                 "value": current,
-                "max": 150,
-                "pct": min(100.0, current / 150.0 * 100.0),
+                "max": max_morale,
+                "pct": min(100.0, current / float(max_morale) * 100.0),
                 "tier": tier,
                 "tier_label": tier_label,
                 "rate": int(rate),

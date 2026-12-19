@@ -70,6 +70,28 @@ class AzurLaneAutoScript:
             return True
         except TaskEnd:
             return True
+        except EmulatorNotRunningError as e:
+            logger.error(e)
+            self.save_error_log()
+            if self.config.Error_HandleError and getattr(self.device, 'emulator_instance', None) is not None:
+                logger.warning('Emulator appears dead or unresponsive, attempting automatic emulator restart...')
+                try:
+                    if hasattr(self.device, 'nemu_ipc_release'):
+                        self.device.nemu_ipc_release()
+                except Exception:
+                    pass
+                if self.device.emulator_start():
+                    logger.info('Emulator restarted successfully, resetting device connection and restarting game')
+                    del_cached_property(self, 'device')
+                    self.config.task_call('Restart')
+                    return False
+                logger.critical('Automatic emulator restart failed')
+            handle_notify(
+                self.config.Error_OnePushConfig,
+                title=f"Alas <{self.config_name}> crashed",
+                content=f"<{self.config_name}> EmulatorNotRunningError: {e}",
+            )
+            exit(1)
         except GameNotRunningError as e:
             logger.warning(e)
             self.config.task_call('Restart')

@@ -13,7 +13,8 @@ from pywebio.platform.fastapi import (STATIC_PATH, Session, cdn_validation,
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.routing import Mount
+from starlette.responses import FileResponse, RedirectResponse
+from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 
@@ -33,16 +34,47 @@ def asgi_app(
     check_origin=None,
     **starlette_settings
 ):
+    from module.webui.api import get_api_routes
+
     debug = Session.debug = os.environ.get("PYWEBIO_DEBUG", debug)
     cdn = cdn_validation(cdn, "warn")
     if cdn is False:
         cdn = "pywebio_static"
-    routes = webio_routes(
+    legacy_routes = webio_routes(
         applications,
         cdn=cdn,
         allowed_origins=allowed_origins,
         check_origin=check_origin,
     )
+    legacy_routes.append(
+        Mount(
+            "/pywebio_static",
+            app=StaticFiles(directory=STATIC_PATH),
+            name="legacy_pywebio_static",
+        )
+    )
+
+    modern_dir = os.path.abspath("./assets/gui/modern")
+    modern_index = os.path.join(modern_dir, "index.html")
+
+    routes = []
+    # Modern Layer 1 REST & WebSocket APIs
+    routes.extend(get_api_routes())
+
+    if os.path.isfile(modern_index):
+        async def _modern_root(request):
+            return FileResponse(modern_index)
+
+        async def _legacy_redirect(request):
+            return RedirectResponse(url="/legacy/")
+
+        routes.append(Route("/", _modern_root, methods=["GET"]))
+        routes.append(Mount("/modern", app=StaticFiles(directory=modern_dir), name="modern"))
+        routes.append(Route("/legacy", _legacy_redirect, methods=["GET"]))
+        routes.append(Mount("/legacy", app=Starlette(routes=legacy_routes), name="legacy"))
+    else:
+        routes.extend(legacy_routes)
+
     if static_dir:
         routes.append(
             Mount("/static", app=StaticFiles(directory=static_dir), name="static")
