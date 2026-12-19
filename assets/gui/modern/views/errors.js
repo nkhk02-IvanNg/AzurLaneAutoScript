@@ -1,4 +1,4 @@
-import { apiRequest, escHtml, formatBytes } from '../api.js?v=3';
+import { apiRequest, escHtml, formatBytes } from '../api.js?v=4';
 
 export function createErrorsView(ctx) {
   let errors = [];
@@ -119,7 +119,7 @@ export function createErrorsView(ctx) {
               <div style="font-size:11.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(e.summary)}</div>
             </div>
           </div>`).join('')
-      : '<div class="empty-state">🎉 暂无异常记录，运行稳定！</div>';
+      : `<div class="chibi-empty"><img src="/modern/assets/hatsuzuki_chibi.png?v=4" alt="初月 Q 版" /><div>🎉 暂无异常记录，初月正乖乖守着呢♪</div></div>`;
 
     root.innerHTML = `
       <div class="errors-layout">
@@ -137,7 +137,7 @@ export function createErrorsView(ctx) {
           <div class="error-list-scroll">${listHtml}</div>
         </div>
         <div id="error-detail" class="error-detail-panel">
-          ${errors.length ? '<div class="empty-state">选择左侧一条异常记录查看现场截图与日志</div>' : '<div class="empty-state">目前没有任何崩溃或报错截图。</div>'}
+          ${errors.length ? '<div class="empty-state">选择左侧一条异常记录查看现场截图与日志</div>' : `<div class="chibi-empty"><img src="/modern/assets/hatsuzuki_chibi.png?v=4" alt="初月 Q 版" /><div>目前没有任何崩溃或报错截图，初月正乖乖守着呢♪</div></div>`}
         </div>
       </div>
     `;

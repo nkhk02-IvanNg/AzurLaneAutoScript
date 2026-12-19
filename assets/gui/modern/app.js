@@ -1,9 +1,9 @@
-import { apiRequest, escHtml, setAuthKey } from './api.js?v=3';
-import { createDashboardView } from './views/dashboard.js?v=3';
-import { createConsoleView } from './views/console.js?v=3';
-import { createSettingsView } from './views/settings.js?v=3';
-import { createErrorsView } from './views/errors.js?v=3';
-import { createUpdaterView } from './views/updater.js?v=3';
+import { apiRequest, escHtml, setAuthKey } from './api.js?v=4';
+import { createDashboardView } from './views/dashboard.js?v=4';
+import { createConsoleView } from './views/console.js?v=4';
+import { createSettingsView } from './views/settings.js?v=4';
+import { createErrorsView } from './views/errors.js?v=4';
+import { createUpdaterView } from './views/updater.js?v=4';
 
 const STATE_INFO = {
   1: { cls: 'status-running', text: '运行中' },
@@ -12,10 +12,33 @@ const STATE_INFO = {
   4: { cls: 'status-updating', text: '更新中' },
 };
 
+const STATE_QUOTES = {
+  1: '「没问题，让初月来吧♪ 港区交给我守护就好～」',
+  2: '「指挥官有烦恼吗？随时可以求助初月哦♪」',
+  3: '「呀…出了点小状况！快过来看看嘛，指挥官～」',
+  4: '「稍等一下下哦，初月正在整理新装备呢♪」',
+};
+
+// Classic Hatsuzuki oath ("红桥映雪") & post-oath quotes from BWIKI
+const OATH_QUOTES = [
+  '「指挥官～快跟上啦，我可是在特意等你一起走过这座桥哦？……嘿嘿，因为听说这样，缘分就会持续一辈子呢～」',
+  '「指挥官，快看快看，这里是不是很美呀？欸～不对啦，这个时候应该夸我啦～♪」',
+  '「你听到了吗，是雪花在向我们道贺哦～愿我们的感情能如同这天地间的银白一般，永远纯洁如初呢～」',
+  '「快来快来，跟我一起握住伞柄，然后一起转起来！咕噜咕噜～雪花都飘起来啦～♪」',
+  '「那根红线？已经不用再系上了哦～因为早就有一根“红线”，将你和我的心团团缠住了呢～♪」',
+  '「我的手有些凉呢……指挥官～把你的温度分给我一些吧？」',
+  '「呐呐～想听初月的告白吗？我爱你，从现在到未来，我的一切就交给你了哦，我的爱人♪」',
+  '「我不仅是秘书舰，还是和你结下了羁绊的伴侣哦……所以肯定会第一个来迎接指挥官的♪」',
+];
+
+const THEME_KEY = 'alas_theme_hatsuzuki';
+
 let currentInstance = localStorage.getItem('alas_instance') || 'alas';
 let currentViewName = 'dashboard';
 let activeView = null;
 let cachedSchema = null;
+let quoteIdx = -1; // -1 means show status-linked line; >= 0 means user clicked through OATH_QUOTES
+let lastKnownState = 2;
 
 const viewportEl = document.getElementById('viewport');
 const instanceSelectEl = document.getElementById('instance-select');
@@ -32,6 +55,45 @@ const sidebarCommitEl = document.getElementById('sidebar-commit');
 const navLogBadge = document.getElementById('nav-log-badge');
 const navErrBadge = document.getElementById('nav-err-badge');
 const toastStack = document.getElementById('toast-stack');
+const hatsuzukiCardEl = document.getElementById('hatsuzuki-card');
+const hatsuzukiQuoteEl = document.getElementById('hatsuzuki-quote');
+
+function getActiveQuoteText() {
+  if (quoteIdx >= 0 && quoteIdx < OATH_QUOTES.length) {
+    return OATH_QUOTES[quoteIdx];
+  }
+  return STATE_QUOTES[lastKnownState] || STATE_QUOTES[2];
+}
+
+function renderSidebarQuote(flash = false) {
+  if (!hatsuzukiQuoteEl) return;
+  const text = getActiveQuoteText();
+  if (flash) {
+    hatsuzukiQuoteEl.classList.add('quote-flash');
+    setTimeout(() => {
+      hatsuzukiQuoteEl.textContent = text;
+      hatsuzukiQuoteEl.classList.remove('quote-flash');
+    }, 110);
+  } else {
+    hatsuzukiQuoteEl.textContent = text;
+  }
+}
+
+function cycleOathQuote() {
+  quoteIdx = (quoteIdx + 1) % OATH_QUOTES.length;
+  renderSidebarQuote(true);
+  const text = getActiveQuoteText();
+  // Keep hero banner quote in sync if dashboard is currently displayed
+  const heroQuoteEl = viewportEl.querySelector('#oath-hero-quote');
+  if (heroQuoteEl) {
+    heroQuoteEl.textContent = text;
+  }
+  return text;
+}
+
+if (hatsuzukiCardEl) {
+  hatsuzukiCardEl.addEventListener('click', cycleOathQuote);
+}
 
 // Lightbox
 const lightboxEl = document.getElementById('lightbox');
@@ -106,6 +168,14 @@ function syncTopbarState(state, alive) {
   btnStart.style.display = running ? 'none' : 'inline-flex';
   btnStop.style.display = running ? 'inline-flex' : 'none';
   navLogBadge.style.display = running ? 'inline-block' : 'none';
+
+  const prevState = lastKnownState;
+  lastKnownState = state in STATE_INFO ? state : (running ? 1 : 2);
+  if (lastKnownState !== prevState && quoteIdx === -1) {
+    renderSidebarQuote(true);
+  } else if (quoteIdx === -1) {
+    renderSidebarQuote(false);
+  }
 }
 
 function updateErrorBadge(count) {
@@ -118,15 +188,15 @@ function updateErrorBadge(count) {
 }
 
 function applyTheme(theme) {
-  const t = theme === 'light' ? 'light' : 'dark';
+  const t = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', t);
-  localStorage.setItem('alas_theme', t);
-  btnTheme.textContent = t === 'dark' ? '☀ 浅色' : '🌙 深色';
+  localStorage.setItem(THEME_KEY, t);
+  btnTheme.textContent = t === 'light' ? '🌙 夜雪暗色' : '☀ 红桥雪白';
 }
 
 btnTheme.addEventListener('click', () => {
-  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  applyTheme(cur === 'dark' ? 'light' : 'dark');
+  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  applyTheme(cur === 'light' ? 'dark' : 'light');
 });
 
 const ctx = {
@@ -137,6 +207,9 @@ const ctx = {
   showToast,
   openLightbox,
   openDialog,
+  getHatsuzukiQuote: getActiveQuoteText,
+  nextHatsuzukiQuote: cycleOathQuote,
+  getQuoteIndex: () => quoteIdx,
   async getSchema() {
     if (!cachedSchema) {
       cachedSchema = await apiRequest('/api/schema');
@@ -250,8 +323,10 @@ async function bootstrap() {
     topbarEl.classList.add('electron-safe');
   }
 
-  const savedTheme = localStorage.getItem('alas_theme');
-  applyTheme(savedTheme || 'dark');
+  // Default to Hatsuzuki Oath "红桥映雪" light (red-lined white) theme
+  const savedTheme = localStorage.getItem(THEME_KEY);
+  applyTheme(savedTheme || 'light');
+  renderSidebarQuote(false);
 
   try {
     const meta = await apiRequest('/api/meta');
@@ -268,7 +343,7 @@ async function bootstrap() {
     if (topbarInstanceChipEl) topbarInstanceChipEl.textContent = `实例：${currentInstance}`;
 
     const head = (meta.git && meta.git.head) || {};
-    sidebarCommitEl.textContent = head.sha ? `${meta.git.branch || 'master'} @ ${head.sha}` : 'ALAS Modern';
+    sidebarCommitEl.textContent = head.sha ? `${meta.git.branch || 'master'} @ ${head.sha}` : 'ALAS · 初月';
 
     // Sync live instance state immediately and keep synced on non-dashboard tabs
     pollInstanceState();

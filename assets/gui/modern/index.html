@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ALAS · 指挥舰桥</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Cpath d='M16 5l9 18H7L16 5zm0 6.5L11.5 20h9L16 11.5z' fill='white'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/modern/styles.css?v=3" />
+  <title>ALAS · 初月「红桥映雪」</title>
+  <link rel="icon" type="image/png" href="/modern/assets/hatsuzuki_avatar.png?v=4" />
+  <link rel="stylesheet" href="/modern/styles.css?v=4" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -13,14 +13,10 @@
     <header id="topbar" class="topbar">
       <div class="topbar-brand">
         <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-            <polygon points="12 2 21 19 3 19 12 2"/>
-            <line x1="12" y1="9" x2="12" y2="14"/>
-            <circle cx="12" cy="16.5" r="0.8" fill="currentColor"/>
-          </svg>
+          <img src="/modern/assets/hatsuzuki_avatar.png?v=4" alt="初月誓约头像" class="brand-avatar-img" />
         </div>
         <span class="brand-name">ALAS</span>
-        <span class="brand-tag">指挥舰桥</span>
+        <span class="brand-tag">红桥映雪</span>
       </div>
 
       <div class="topbar-status-strip">
@@ -36,6 +32,19 @@
     <div class="workspace">
       <aside class="sidebar">
         <div class="sidebar-top">
+          <button type="button" id="hatsuzuki-card" class="oath-profile-card" title="点击切换初月的誓约台词">
+            <div class="oath-avatar-wrap">
+              <img src="/modern/assets/hatsuzuki_avatar.png?v=4" alt="初月誓约头像" class="oath-avatar-img" />
+            </div>
+            <div class="oath-profile-body">
+              <div class="oath-profile-head">
+                <span class="oath-name">初月</span>
+                <span class="oath-seal">誓约</span>
+              </div>
+              <div id="hatsuzuki-quote" class="oath-quote">「指挥官有烦恼吗？随时可以求助初月哦♪」</div>
+            </div>
+          </button>
+
           <div class="sidebar-control-card">
             <div class="instance-picker">
               <select id="instance-select" class="select-compact" title="切换配置实例"></select>
@@ -49,44 +58,44 @@
           </div>
 
           <nav class="nav-list" id="main-nav">
-          <button class="nav-item active" data-view="dashboard">
-            <span class="nav-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-            </span>
-            <span class="nav-label">指挥看板</span>
-          </button>
-          <button class="nav-item" data-view="console">
-            <span class="nav-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-            </span>
-            <span class="nav-label">实时日志</span>
-            <span id="nav-log-badge" class="nav-badge" style="display:none;">LIVE</span>
-          </button>
-          <button class="nav-item" data-view="settings">
-            <span class="nav-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            </span>
-            <span class="nav-label">任务与设置</span>
-          </button>
-          <button class="nav-item" data-view="errors">
-            <span class="nav-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </span>
-            <span class="nav-label">异常现场</span>
-            <span id="nav-err-badge" class="nav-badge nav-badge-rose" style="display:none;">0</span>
-          </button>
-          <button class="nav-item" data-view="updater">
-            <span class="nav-ico">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-            </span>
-            <span class="nav-label">更新与同步</span>
-          </button>
+            <button class="nav-item active" data-view="dashboard">
+              <span class="nav-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+              </span>
+              <span class="nav-label">指挥看板</span>
+            </button>
+            <button class="nav-item" data-view="console">
+              <span class="nav-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              </span>
+              <span class="nav-label">实时日志</span>
+              <span id="nav-log-badge" class="nav-badge" style="display:none;">LIVE</span>
+            </button>
+            <button class="nav-item" data-view="settings">
+              <span class="nav-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </span>
+              <span class="nav-label">任务与设置</span>
+            </button>
+            <button class="nav-item" data-view="errors">
+              <span class="nav-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </span>
+              <span class="nav-label">异常现场</span>
+              <span id="nav-err-badge" class="nav-badge nav-badge-rose" style="display:none;">0</span>
+            </button>
+            <button class="nav-item" data-view="updater">
+              <span class="nav-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              </span>
+              <span class="nav-label">更新与同步</span>
+            </button>
           </nav>
         </div>
 
         <div class="sidebar-footer">
           <div class="sidebar-util-row">
-            <button id="btn-theme" class="btn btn-ghost btn-xs" style="flex:1;" title="切换明暗主题">☀ 浅色</button>
+            <button id="btn-theme" class="btn btn-ghost btn-xs" style="flex:1;" title="切换红桥雪白 / 夜雪绯伞主题">🌙 夜雪暗色</button>
             <a href="/legacy/" class="btn btn-ghost btn-xs" style="flex:1;" title="切换到旧版 PyWebIO 界面">经典界面</a>
           </div>
           <div id="sidebar-commit" class="sidebar-meta">读取版本中...</div>
@@ -126,6 +135,6 @@
   <!-- Toast Stack -->
   <div id="toast-stack" class="toast-stack"></div>
 
-  <script type="module" src="/modern/app.js?v=3"></script>
+  <script type="module" src="/modern/app.js?v=4"></script>
 </body>
 </html>

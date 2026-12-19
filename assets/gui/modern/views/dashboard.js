@@ -1,4 +1,4 @@
-import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=3';
+import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=4';
 
 export function createDashboardView(ctx) {
   let pollTimer = null;
@@ -122,7 +122,33 @@ export function createDashboardView(ctx) {
           </div>`).join('')
       : `<div class="empty-state">今日暂无关键事件记录</div>`;
 
+    const quoteText = ctx.getHatsuzukiQuote
+      ? ctx.getHatsuzukiQuote()
+      : '「指挥官～快跟上啦，一起走过这座桥，缘分就会持续一辈子呢～」';
+
     root.innerHTML = `
+      <div class="oath-hero-banner">
+        <img class="oath-hero-art" src="/modern/assets/hatsuzuki_banner.jpg?v=4" alt="" aria-hidden="true" />
+        <div class="oath-hero-scrim" aria-hidden="true"></div>
+        <div class="snow-layer" aria-hidden="true">
+          <span class="snow-flake"></span>
+          <span class="snow-flake"></span>
+          <span class="snow-flake"></span>
+          <span class="snow-flake"></span>
+          <span class="snow-flake"></span>
+          <span class="snow-flake"></span>
+        </div>
+        <div class="oath-hero-content">
+          <div class="oath-hero-tags">
+            <span class="oath-hero-stamp">初月 · 誓约</span>
+            <span class="oath-hero-subtag">红桥映雪 · 结缘恋桥</span>
+            <span class="oath-hero-hint">点击台词可切换 ♪</span>
+          </div>
+          <h2 class="oath-hero-title">指挥官，欢迎回到红桥之畔</h2>
+          <button type="button" id="oath-hero-quote" class="oath-hero-quote-btn" title="点击切换初月的誓约台词">${escHtml(quoteText)}</button>
+        </div>
+      </div>
+
       <div class="quick-bar">
         <span class="chip chip-accent">${escHtml(emu.name || emu.serial)} · ${escHtml(emu.screen_size)}</span>
         <span class="chip">${escHtml(emu.screenshot_method)} / ${escHtml(emu.control_method)}</span>
@@ -172,7 +198,7 @@ export function createDashboardView(ctx) {
             <div class="card-head">
               <div>
                 <div class="card-title">24 小时活跃脉搏</div>
-                <div class="card-sub">青色为战斗场次 · 靛蓝为任务调度（刷新于 ${escHtml((d.now || '').slice(11))}）</div>
+                <div class="card-sub">朱红为战斗场次 · 霜蓝为任务调度（刷新于 ${escHtml((d.now || '').slice(11))}）</div>
               </div>
               <span class="chip">${m.is_today ? '今日数据' : `最近 ${escHtml((m.log_date || '').slice(5))}`}</span>
             </div>
@@ -220,6 +246,12 @@ export function createDashboardView(ctx) {
   }
 
   function bindEvents(root) {
+    const heroQuoteBtn = root.querySelector('#oath-hero-quote');
+    if (heroQuoteBtn && ctx.nextHatsuzukiQuote) {
+      heroQuoteBtn.addEventListener('click', () => {
+        ctx.nextHatsuzukiQuote();
+      });
+    }
     root.querySelectorAll('[data-lightbox]').forEach((img) => {
       img.addEventListener('click', () => ctx.openLightbox(img.dataset.lightbox, img.dataset.title));
     });
