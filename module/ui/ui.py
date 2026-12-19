@@ -220,6 +220,9 @@ class UI(InfoHandler):
                 self.device.get_orientation()
                 orientation_timer.reset()
 
+        if not self.device.app_is_running():
+            raise GameNotRunningError("Game not running")
+
         # Unknown page, need manual switching
         logger.warning("Unknown ui page")
         logger.attr("EMULATOR__SCREENSHOT_METHOD", self.config.Emulator_ScreenshotMethod)
