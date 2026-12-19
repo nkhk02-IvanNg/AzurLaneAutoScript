@@ -141,23 +141,32 @@ html, body {
   font-weight: 600;
 }
 
-.topbar-center {
+.topbar-status-strip {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: nowrap;
+  user-select: none;
 }
 
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.topbar-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
 .instance-picker {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+
+.instance-picker .select-compact {
+  flex: 1;
+  min-width: 0;
 }
 
 .select-compact, .input-text, .select-field, .textarea-field {
@@ -317,14 +326,50 @@ html, body {
 }
 
 .sidebar {
-  width: 196px;
-  min-width: 196px;
+  width: 214px;
+  min-width: 214px;
   background: var(--bg-subtle);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: 12px 10px;
+  gap: 10px;
+}
+
+.sidebar-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sidebar-control-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-run-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sidebar-run-main {
+  flex: 1;
+  height: 34px;
+  font-size: 13px;
+}
+
+.sidebar-util-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
 }
 
 .nav-list {
@@ -1072,17 +1117,20 @@ html, body {
   word-break: break-all;
 }
 
-/* Modals & Lightbox */
+/* Modals & Lightbox (keep top clear of Electron's 51px header drag region) */
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 51px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: rgba(2, 6, 23, 0.72);
   backdrop-filter: blur(4px);
   z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 20px;
 }
 .lightbox-card {
   background: var(--surface);

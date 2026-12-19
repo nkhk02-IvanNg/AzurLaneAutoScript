@@ -27,6 +27,7 @@ const btnRestart = document.getElementById('btn-restart');
 const btnTheme = document.getElementById('btn-theme');
 const btnNewInstance = document.getElementById('btn-new-instance');
 const topbarEl = document.getElementById('topbar');
+const topbarInstanceChipEl = document.getElementById('topbar-instance-chip');
 const sidebarCommitEl = document.getElementById('sidebar-commit');
 const navLogBadge = document.getElementById('nav-log-badge');
 const navErrBadge = document.getElementById('nav-err-badge');
@@ -175,6 +176,8 @@ document.querySelectorAll('#main-nav .nav-item').forEach((btn) => {
 instanceSelectEl.addEventListener('change', () => {
   currentInstance = instanceSelectEl.value;
   localStorage.setItem('alas_instance', currentInstance);
+  if (topbarInstanceChipEl) topbarInstanceChipEl.textContent = `实例：${currentInstance}`;
+  pollInstanceState();
   switchView(currentViewName);
 });
 
@@ -200,7 +203,20 @@ btnNewInstance.addEventListener('click', () => {
   });
 });
 
+async function pollInstanceState() {
+  try {
+    const res = await apiRequest('/api/instances');
+    const cur = (res.instances || []).find((x) => x.name === currentInstance);
+    if (cur) {
+      syncTopbarState(cur.state, cur.alive);
+    }
+  } catch (_) {}
+}
+
 async function runInstanceAction(action, label) {
+  btnStart.disabled = true;
+  btnStop.disabled = true;
+  btnRestart.disabled = true;
   try {
     const res = await apiRequest(`/api/instances/${encodeURIComponent(currentInstance)}/${action}`, {
       method: 'POST',
@@ -209,11 +225,19 @@ async function runInstanceAction(action, label) {
     showToast(`${currentInstance}: ${label}`, 'success');
     if (currentViewName === 'dashboard' && views.dashboard.refresh) {
       setTimeout(() => views.dashboard.refresh(true), 400);
+    } else if (currentViewName === 'console') {
+      setTimeout(() => switchView('console'), 400);
     }
   } catch (err) {
     showToast(`${label}失败: ${err.message}`, 'error');
+  } finally {
+    btnStart.disabled = false;
+    btnStop.disabled = false;
+    btnRestart.disabled = false;
   }
 }
+
+let statePollTimer = null;
 
 btnStart.addEventListener('click', () => runInstanceAction('start', '已启动调度'));
 btnStop.addEventListener('click', () => runInstanceAction('stop', '已停止调度'));
@@ -240,9 +264,18 @@ async function bootstrap() {
     instanceSelectEl.innerHTML = list
       .map((n) => `<option value="${escHtml(n)}" ${n === currentInstance ? 'selected' : ''}>${escHtml(n)}</option>`)
       .join('');
+    if (topbarInstanceChipEl) topbarInstanceChipEl.textContent = `实例：${currentInstance}`;
 
     const head = (meta.git && meta.git.head) || {};
     sidebarCommitEl.textContent = head.sha ? `${meta.git.branch || 'master'} @ ${head.sha}` : 'ALAS Modern';
+
+    // Sync live instance state immediately and keep synced on non-dashboard tabs
+    pollInstanceState();
+    if (!statePollTimer) {
+      statePollTimer = setInterval(() => {
+        if (currentViewName !== 'dashboard') pollInstanceState();
+      }, 4000);
+    }
 
     // Load error badge count in background
     apiRequest('/api/errors?limit=40')
