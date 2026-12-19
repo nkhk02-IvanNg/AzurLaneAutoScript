@@ -898,6 +898,7 @@ html, body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 .settings-search-box {
   padding: 10px;
@@ -905,6 +906,7 @@ html, body {
 }
 .settings-tree {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 8px;
 }
@@ -951,6 +953,7 @@ html, body {
 }
 
 .settings-panel {
+  min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
   display: flex;
@@ -1049,9 +1052,11 @@ html, body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 .error-list-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 8px;
   display: flex;
@@ -1088,6 +1093,7 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-height: 0;
   overflow-y: auto;
 }
 .error-img-grid {

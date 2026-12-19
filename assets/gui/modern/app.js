@@ -1,9 +1,9 @@
-import { apiRequest, escHtml, setAuthKey } from './api.js';
-import { createDashboardView } from './views/dashboard.js';
-import { createConsoleView } from './views/console.js';
-import { createSettingsView } from './views/settings.js';
-import { createErrorsView } from './views/errors.js';
-import { createUpdaterView } from './views/updater.js';
+import { apiRequest, escHtml, setAuthKey } from './api.js?v=3';
+import { createDashboardView } from './views/dashboard.js?v=3';
+import { createConsoleView } from './views/console.js?v=3';
+import { createSettingsView } from './views/settings.js?v=3';
+import { createErrorsView } from './views/errors.js?v=3';
+import { createUpdaterView } from './views/updater.js?v=3';
 
 const STATE_INFO = {
   1: { cls: 'status-running', text: '运行中' },
@@ -162,6 +162,7 @@ function switchView(name, params = null) {
     activeView.unmount();
   }
   currentViewName = name;
+  viewportEl.scrollTop = 0;
   document.querySelectorAll('#main-nav .nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === name);
   });

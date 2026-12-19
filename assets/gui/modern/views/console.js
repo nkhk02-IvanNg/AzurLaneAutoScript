@@ -1,4 +1,4 @@
-import { createLogSocket, escHtml } from '../api.js';
+import { createLogSocket, escHtml } from '../api.js?v=3';
 
 export function createConsoleView(ctx) {
   let socket = null;

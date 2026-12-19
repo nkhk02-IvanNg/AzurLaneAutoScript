@@ -1,4 +1,4 @@
-import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js';
+import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=3';
 
 export function createDashboardView(ctx) {
   let pollTimer = null;
@@ -45,6 +45,7 @@ export function createDashboardView(ctx) {
 
   function render(d) {
     const root = ctx.getViewport();
+    const prevScroll = root.scrollTop;
     const m = d.metrics || {};
     const sw = d.switches || {};
     const emu = d.emulator || {};
@@ -215,6 +216,7 @@ export function createDashboardView(ctx) {
     `;
 
     bindEvents(root);
+    root.scrollTop = prevScroll;
   }
 
   function bindEvents(root) {
@@ -325,7 +327,9 @@ export function createDashboardView(ctx) {
 
   return {
     mount() {
-      ctx.getViewport().innerHTML = '<div class="empty-state">加载指挥看板中...</div>';
+      const root = ctx.getViewport();
+      root.scrollTop = 0;
+      root.innerHTML = '<div class="empty-state">加载指挥看板中...</div>';
       refresh(false);
       pollTimer = setInterval(() => refresh(true), 5000);
     },

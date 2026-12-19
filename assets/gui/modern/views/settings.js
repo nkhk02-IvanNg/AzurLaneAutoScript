@@ -1,4 +1,4 @@
-import { apiRequest, escHtml } from '../api.js';
+import { apiRequest, escHtml } from '../api.js?v=3';
 
 export function createSettingsView(ctx) {
   let schema = null;
@@ -103,83 +103,148 @@ export function createSettingsView(ctx) {
     return `<input class="input-text" type="text" data-path="${escHtml(field.path)}" data-type="${escHtml(field.type)}" value="${escHtml(val == null ? '' : val)}" ${disabledAttr} />`;
   }
 
-  function render() {
-    const root = ctx.getViewport();
-    if (!schema || !config) return;
-
-    const searchHits = searchQuery ? findSearchMatches(searchQuery) : null;
-    const hitTaskMap = new Map();
-    if (searchHits) {
-      for (const h of searchHits) hitTaskMap.set(h.taskKey, new Set(h.matchedFields));
-    }
-
-    const navHtml = schema.menu.map((sec) => {
+  function buildNavHtml(hitTaskMap) {
+    return schema.menu.map((sec) => {
       const visibleTasks = sec.tasks.filter((t) => !hitTaskMap.size || hitTaskMap.has(t.key));
       if (!visibleTasks.length) return '';
       return `
         <div class="tree-section-title">${escHtml(sec.name)}</div>
         ${visibleTasks.map((t) => `
-          <button class="tree-task-btn ${t.key === activeTask ? 'active' : ''}" data-select-task="${escHtml(t.key)}">
+          <button type="button" class="tree-task-btn ${t.key === activeTask ? 'active' : ''}" data-select-task="${escHtml(t.key)}">
             <span>${escHtml(t.name)}</span>
             <span class="task-dot ${isTaskEnabled(t.key) ? '' : 'off'}" title="${isTaskEnabled(t.key) ? '已启用' : ''}"></span>
           </button>`).join('')}
       `;
     }).join('') || '<div class="empty-state">未找到匹配项</div>';
+  }
 
+  function buildPanelHtml(hitTaskMap) {
     const taskSchema = schema.tasks[activeTask];
+    if (!taskSchema) {
+      return '<div class="empty-state">请选择左侧任务查看配置</div>';
+    }
     const highlightedSet = hitTaskMap.get(activeTask) || new Set();
     const hasScheduler = Boolean(config[activeTask] && config[activeTask].Scheduler);
     const dirtyCount = Object.keys(dirtyChanges).length;
 
-    const panelHtml = taskSchema
-      ? `
-        <div class="card" style="padding:13px 16px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div>
-              <div class="card-title" style="font-size:16px;">${escHtml(taskSchema.name)} <span style="font-size:12px;color:var(--muted);font-weight:500;">(${escHtml(taskSchema.key)})</span></div>
-              ${taskSchema.help ? `<div class="card-sub">${escHtml(taskSchema.help)}</div>` : ''}
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              ${hasScheduler ? `<button id="btn-run-task-now" class="btn btn-ghost btn-sm">⚡ 立即插队执行</button>` : ''}
-              <button id="btn-save-config" class="btn btn-primary btn-sm" ${dirtyCount ? '' : 'disabled'}>💾 保存改动${dirtyCount ? ` (${dirtyCount})` : ''}</button>
-            </div>
+    return `
+      <div class="card" style="padding:13px 16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div>
+            <div class="card-title" style="font-size:16px;">${escHtml(taskSchema.name)} <span style="font-size:12px;color:var(--muted);font-weight:500;">(${escHtml(taskSchema.key)})</span></div>
+            ${taskSchema.help ? `<div class="card-sub">${escHtml(taskSchema.help)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${hasScheduler ? `<button type="button" id="btn-run-task-now" class="btn btn-ghost btn-sm">⚡ 立即插队执行</button>` : ''}
+            <button type="button" id="btn-save-config" class="btn btn-primary btn-sm" ${dirtyCount ? '' : 'disabled'}>💾 保存改动${dirtyCount ? ` (${dirtyCount})` : ''}</button>
           </div>
         </div>
-        ${taskSchema.groups.map((grp) => `
-          <div class="card">
-            <div class="card-head" style="margin-bottom:10px;">
-              <div>
-                <div class="card-title">${escHtml(grp.name)}</div>
-                ${grp.help ? `<div class="card-sub">${escHtml(grp.help)}</div>` : ''}
-              </div>
-            </div>
-            <div class="field-grid">
-              ${grp.fields.map((f) => `
-                <div class="field-row ${highlightedSet.has(f.path) ? 'highlight' : ''}" data-row-path="${escHtml(f.path)}">
-                  <div>
-                    <div class="field-label">${escHtml(f.name)}</div>
-                    ${f.help ? `<div class="field-help">${escHtml(f.help)}</div>` : ''}
-                  </div>
-                  <div>${renderFieldControl(f)}</div>
-                </div>`).join('')}
-            </div>
-          </div>`).join('')}
-      `
-      : '<div class="empty-state">请选择左侧任务查看配置</div>';
-
-    root.innerHTML = `
-      <div class="settings-layout">
-        <div class="settings-nav">
-          <div class="settings-search-box">
-            <input id="settings-search" class="input-text" type="search" placeholder="搜索任务或选项 (如 侵蚀 / 心情 / 1080)..." value="${escHtml(searchQuery)}" />
-          </div>
-          <div class="settings-tree">${navHtml}</div>
-        </div>
-        <div class="settings-panel" id="settings-panel">${panelHtml}</div>
       </div>
+      ${taskSchema.groups.map((grp) => `
+        <div class="card">
+          <div class="card-head" style="margin-bottom:10px;">
+            <div>
+              <div class="card-title">${escHtml(grp.name)}</div>
+              ${grp.help ? `<div class="card-sub">${escHtml(grp.help)}</div>` : ''}
+            </div>
+          </div>
+          <div class="field-grid">
+            ${grp.fields.map((f) => `
+              <div class="field-row ${highlightedSet.has(f.path) ? 'highlight' : ''}" data-row-path="${escHtml(f.path)}">
+                <div>
+                  <div class="field-label">${escHtml(f.name)}</div>
+                  ${f.help ? `<div class="field-help">${escHtml(f.help)}</div>` : ''}
+                </div>
+                <div>${renderFieldControl(f)}</div>
+              </div>`).join('')}
+          </div>
+        </div>`).join('')}
     `;
+  }
 
-    bindEvents(root);
+  function getHitTaskMap() {
+    const searchHits = searchQuery ? findSearchMatches(searchQuery) : null;
+    const hitTaskMap = new Map();
+    if (searchHits) {
+      for (const h of searchHits) hitTaskMap.set(h.taskKey, new Set(h.matchedFields));
+    }
+    return hitTaskMap;
+  }
+
+  function renderTree(root, hitTaskMap, preserveScroll = true) {
+    const treeEl = root.querySelector('#settings-tree');
+    if (!treeEl) return;
+    const prevTop = preserveScroll ? treeEl.scrollTop : 0;
+    treeEl.innerHTML = buildNavHtml(hitTaskMap);
+    if (preserveScroll) {
+      treeEl.scrollTop = prevTop;
+    }
+    bindTreeEvents(root, treeEl);
+  }
+
+  function renderPanel(root, hitTaskMap, preserveScroll = false) {
+    const panelEl = root.querySelector('#settings-panel');
+    if (!panelEl) return;
+    const prevTop = preserveScroll ? panelEl.scrollTop : 0;
+    panelEl.innerHTML = buildPanelHtml(hitTaskMap);
+    panelEl.scrollTop = preserveScroll ? prevTop : 0;
+    bindPanelEvents(root, panelEl);
+  }
+
+  function syncTreeIndicators(root) {
+    const treeEl = root.querySelector('#settings-tree');
+    if (!treeEl) return;
+    treeEl.querySelectorAll('[data-select-task]').forEach((btn) => {
+      const key = btn.dataset.selectTask;
+      btn.classList.toggle('active', key === activeTask);
+      const dot = btn.querySelector('.task-dot');
+      if (dot) {
+        const enabled = isTaskEnabled(key);
+        dot.classList.toggle('off', !enabled);
+        dot.title = enabled ? '已启用' : '';
+      }
+    });
+  }
+
+  function render(options = {}) {
+    const {
+      preserveTreeScroll = true,
+      preservePanelScroll = false,
+      scrollActiveIntoView = false,
+    } = options;
+    const root = ctx.getViewport();
+    if (!schema || !config) return;
+
+    const hitTaskMap = getHitTaskMap();
+    const existingTree = root.querySelector('#settings-tree');
+    const existingPanel = root.querySelector('#settings-panel');
+
+    if (!existingTree || !existingPanel) {
+      root.innerHTML = `
+        <div class="settings-layout">
+          <div class="settings-nav">
+            <div class="settings-search-box">
+              <input id="settings-search" class="input-text" type="search" placeholder="搜索任务或选项 (如 侵蚀 / 心情 / 1080)..." value="${escHtml(searchQuery)}" />
+            </div>
+            <div class="settings-tree" id="settings-tree"></div>
+          </div>
+          <div class="settings-panel" id="settings-panel"></div>
+        </div>
+      `;
+      bindSearchEvent(root);
+      renderTree(root, hitTaskMap, false);
+      renderPanel(root, hitTaskMap, false);
+    } else {
+      renderTree(root, hitTaskMap, preserveTreeScroll);
+      renderPanel(root, hitTaskMap, preservePanelScroll);
+    }
+
+    if (scrollActiveIntoView) {
+      const activeBtn = root.querySelector(`#settings-tree [data-select-task="${CSS.escape(activeTask)}"]`);
+      if (activeBtn) {
+        activeBtn.scrollIntoView({ block: 'nearest' });
+      }
+    }
   }
 
   function updateSaveBtn(root) {
@@ -215,39 +280,56 @@ export function createSettingsView(ctx) {
         });
       } else {
         ctx.showToast(`已保存 ${Object.keys(res.saved || {}).length} 项配置`, 'success');
-        render();
+        // Refresh only the panel & dot indicators so left tree scroll never bounces
+        syncTreeIndicators(root);
+        renderPanel(root, getHitTaskMap(), true);
       }
     } catch (err) {
       ctx.showToast(`保存配置失败: ${err.message}`, 'error');
     }
   }
 
-  function bindEvents(root) {
+  function bindSearchEvent(root) {
     const searchEl = root.querySelector('#settings-search');
-    if (searchEl) {
-      searchEl.addEventListener('input', () => {
-        searchQuery = searchEl.value.trim();
-        const hits = searchQuery ? findSearchMatches(searchQuery) : null;
-        if (hits && hits.length && !hits.some((h) => h.taskKey === activeTask)) {
-          activeTask = hits[0].taskKey;
-        }
-        render();
-        const nextInp = ctx.getViewport().querySelector('#settings-search');
-        if (nextInp) {
-          nextInp.focus();
-          nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length);
-        }
-      });
-    }
+    if (!searchEl) return;
+    let composing = false;
+    const applySearch = () => {
+      searchQuery = searchEl.value.trim();
+      const hits = searchQuery ? findSearchMatches(searchQuery) : null;
+      if (hits && hits.length && !hits.some((h) => h.taskKey === activeTask)) {
+        activeTask = hits[0].taskKey;
+      }
+      const hitTaskMap = getHitTaskMap();
+      renderTree(root, hitTaskMap, false);
+      renderPanel(root, hitTaskMap, false);
+    };
+    searchEl.addEventListener('compositionstart', () => {
+      composing = true;
+    });
+    searchEl.addEventListener('compositionend', () => {
+      composing = false;
+      applySearch();
+    });
+    searchEl.addEventListener('input', () => {
+      if (!composing) applySearch();
+    });
+  }
 
-    root.querySelectorAll('[data-select-task]').forEach((btn) => {
+  function bindTreeEvents(root, treeEl) {
+    treeEl.querySelectorAll('[data-select-task]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        activeTask = btn.dataset.selectTask;
-        render();
+        const nextTask = btn.dataset.selectTask;
+        if (nextTask === activeTask && root.querySelector('#settings-panel')) return;
+        activeTask = nextTask;
+        // Update active highlight in-place and re-render ONLY the right panel; never rebuild or scroll-reset the left tree
+        syncTreeIndicators(root);
+        renderPanel(root, getHitTaskMap(), false);
       });
     });
+  }
 
-    root.querySelectorAll('[data-path]').forEach((el) => {
+  function bindPanelEvents(root, panelEl) {
+    panelEl.querySelectorAll('[data-path]').forEach((el) => {
       const path = el.dataset.path;
       const ftype = el.dataset.type;
       const evt = (ftype === 'checkbox' || ftype === 'select') ? 'change' : 'input';
@@ -257,12 +339,12 @@ export function createSettingsView(ctx) {
       });
     });
 
-    const saveBtn = root.querySelector('#btn-save-config');
+    const saveBtn = panelEl.querySelector('#btn-save-config');
     if (saveBtn) {
       saveBtn.addEventListener('click', () => saveChanges(root));
     }
 
-    const runNowBtn = root.querySelector('#btn-run-task-now');
+    const runNowBtn = panelEl.querySelector('#btn-run-task-now');
     if (runNowBtn) {
       runNowBtn.addEventListener('click', async () => {
         try {
@@ -270,7 +352,11 @@ export function createSettingsView(ctx) {
             method: 'POST',
           });
           ctx.showToast(`已将 ${activeTask} 设为立即插队执行`, 'success');
-          await loadAll(activeTask);
+          // Reload config quietly preserving both tree & panel scroll
+          const cfgResp = await apiRequest(`/api/instances/${encodeURIComponent(ctx.getInstance())}/config`);
+          config = cfgResp.config || config;
+          syncTreeIndicators(root);
+          renderPanel(root, getHitTaskMap(), true);
         } catch (err) {
           ctx.showToast(`插队失败: ${err.message}`, 'error');
         }
@@ -280,7 +366,12 @@ export function createSettingsView(ctx) {
 
   return {
     mount(params) {
-      loadAll(params && params.task);
+      loadAll(params && params.task).then(() => {
+        if (params && params.task) {
+          const activeBtn = ctx.getViewport().querySelector(`#settings-tree [data-select-task="${CSS.escape(activeTask)}"]`);
+          if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
+        }
+      });
     },
     unmount() {},
   };
