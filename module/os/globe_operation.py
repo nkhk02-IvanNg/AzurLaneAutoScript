@@ -325,17 +325,35 @@ class GlobeOperation(ActionPointHandler):
                 continue
 
         confirm_timer = Timer(1, count=2).start()
+        pin_wait_timer = Timer(6, count=12).start()
         unpinned = 0
         for _ in self.loop():
             if unpin:
                 if self.handle_zone_pinned():
                     unpinned += 1
                     confirm_timer.reset()
+                    pin_wait_timer.reset()
+                elif not unpinned and pin_wait_timer.reached():
+                    if self.zone_has_switch():
+                        logger.warning('Zone card detected via ZONE_SWITCH despite missed ZONE_* match; swiping to unpin')
+                        self.device.swipe_vector(
+                            (50, -50), box=area_pad(ZONE_PINNED.area, pad=-80), random_range=(-10, -10, 10, 10),
+                            padding=0, name='PINNED_DISABLE')
+                        self._zone_unpin_interval.reset()
+                        unpinned += 1
+                        confirm_timer.reset()
+                        pin_wait_timer.reset()
+                    elif self.is_in_globe():
+                        logger.info('No pinned zone card detected on globe map, continue')
+                        break
                 else:
                     if unpinned and confirm_timer.reached():
                         break
             else:
                 if self.is_zone_pinned():
+                    break
+                if pin_wait_timer.reached() and self.is_in_globe():
+                    logger.warning('Timed out waiting for pinned zone card on globe map; continue')
                     break
 
     def globe_enter(self, zone):

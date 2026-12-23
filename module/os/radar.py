@@ -209,8 +209,8 @@ class Radar:
         for port in self.select(is_port=True):
             for grid in self.select(is_question=True):
                 if np.sum(np.abs(np.subtract(port.location, grid.location))) == 1:
-                    logger.warning(f'Wrong radar prediction is_question {grid.location} {grid.encode()} '
-                                   f'near {port.location} {port.encode()}')
+                    logger.info(f'Wrong radar prediction is_question {grid.location} {grid.encode()} '
+                                f'near {port.location} {port.encode()}')
                     grid.is_question = False
 
     def select(self, **kwargs):

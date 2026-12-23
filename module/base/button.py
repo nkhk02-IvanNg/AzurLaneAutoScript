@@ -220,7 +220,7 @@ class Button(Resource):
         ih, iw = image_crop.shape[:2]
         eff_sim = similarity if (is_luma or is_binary) else max(0.78, similarity - 0.04)
 
-        for scale in (1.04, 0.96):
+        for scale in (1.02, 0.98, 1.04, 0.96):
             w = max(2, int(round(tw * scale)))
             h = max(2, int(round(th * scale)))
             if (w == tw and h == th) or w > iw or h > ih:
@@ -238,7 +238,10 @@ class Button(Resource):
                         continue
                     matched_area = area_offset(self.area, offset=diff)
                     matched_color = get_color(image_full, matched_area)
-                    if not color_similar(color1=matched_color, color2=self.color, threshold=color_threshold):
+                    # Above full native threshold, use a relaxed anti-inversion guard to tolerate
+                    # semi-transparent text strips (e.g. ZONE_DANGEROUS) over varying map backdrops.
+                    req_color_thr = 60 if sim > similarity else color_threshold
+                    if not color_similar(color1=matched_color, color2=self.color, threshold=req_color_thr):
                         continue
                 self._button_offset = area_offset(self._button, diff)
                 return True
