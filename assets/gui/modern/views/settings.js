@@ -1,4 +1,4 @@
-import { apiRequest, escHtml } from '../api.js?v=5';
+import { apiRequest, escHtml } from '../api.js?v=6';
 
 export function createSettingsView(ctx) {
   let schema = null;
@@ -6,6 +6,57 @@ export function createSettingsView(ctx) {
   let activeTask = 'Alas';
   let searchQuery = '';
   let dirtyChanges = {};
+  let autoSaveTimer = null;
+  let saveInFlight = false;
+  let savePending = false;
+  let lastSaveState = 'idle';
+  let lastSavedText = '自动保存已开启';
+  let loadedInstance = null;
+  let isMounted = false;
+  let lastInvalidSet = new Set();
+
+  function formatTimeNow() {
+    const d = new Date();
+    return [d.getHours(), d.getMinutes(), d.getSeconds()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
+  }
+
+  function getStatusMeta(state, detail) {
+    const cnt = Object.keys(dirtyChanges).length;
+    if (state === 'saving') {
+      return { cls: 'chip', text: '⏳ 保存中...' };
+    }
+    if (state === 'saved') {
+      return { cls: 'chip chip-emerald', text: `✓ ${detail || lastSavedText}` };
+    }
+    if (state === 'dirty') {
+      return { cls: 'chip chip-accent', text: `● 有 ${cnt} 项待保存` };
+    }
+    if (state === 'error') {
+      return { cls: 'chip chip-rose', text: detail || '⚠ 部分字段校验失败' };
+    }
+    return { cls: 'chip chip-emerald', text: `✓ ${detail || lastSavedText}` };
+  }
+
+  function updateSaveStatus(root, state, detail) {
+    if (state) lastSaveState = state;
+    if (state === 'saved' && detail) lastSavedText = detail;
+    const activeRoot = root && isMounted ? root : null;
+    if (!activeRoot) return;
+    const chip = activeRoot.querySelector('#settings-save-status');
+    const meta = getStatusMeta(lastSaveState, detail);
+    if (chip) {
+      chip.className = meta.cls;
+      chip.textContent = meta.text;
+    }
+    const btn = activeRoot.querySelector('#btn-save-config');
+    if (btn) {
+      const cnt = Object.keys(dirtyChanges).length;
+      btn.disabled = cnt === 0 || saveInFlight;
+      btn.textContent = cnt ? `💾 立即保存 (${cnt})` : '💾 已保存';
+    }
+  }
 
   function getConfigVal(path, fallback) {
     if (Object.prototype.hasOwnProperty.call(dirtyChanges, path)) {
@@ -25,13 +76,19 @@ export function createSettingsView(ctx) {
     const root = ctx.getViewport();
     root.innerHTML = '<div class="empty-state">正在加载全量动态配置表...</div>';
     try {
+      const reqInstance = ctx.getInstance();
       const [sc, cfgResp] = await Promise.all([
         ctx.getSchema(),
-        apiRequest(`/api/instances/${encodeURIComponent(ctx.getInstance())}/config`),
+        apiRequest(`/api/instances/${encodeURIComponent(reqInstance)}/config`),
       ]);
+      if (!isMounted || ctx.getInstance() !== reqInstance) return;
       schema = sc;
       config = cfgResp.config || {};
+      loadedInstance = reqInstance;
       dirtyChanges = {};
+      lastInvalidSet.clear();
+      lastSaveState = 'idle';
+      lastSavedText = '自动保存已开启';
       if (initialTask && schema.tasks[initialTask]) {
         activeTask = initialTask;
       } else if (!schema.tasks[activeTask]) {
@@ -126,17 +183,19 @@ export function createSettingsView(ctx) {
     const highlightedSet = hitTaskMap.get(activeTask) || new Set();
     const hasScheduler = Boolean(config[activeTask] && config[activeTask].Scheduler);
     const dirtyCount = Object.keys(dirtyChanges).length;
+    const statusMeta = getStatusMeta(dirtyCount ? (saveInFlight ? 'saving' : (lastSaveState === 'error' ? 'error' : 'dirty')) : lastSaveState);
 
     return `
-      <div class="card" style="padding:13px 16px;">
+      <div class="card settings-panel-header" style="padding:12px 16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div>
             <div class="card-title" style="font-size:16px;">${escHtml(taskSchema.name)} <span style="font-size:12px;color:var(--muted);font-weight:500;">(${escHtml(taskSchema.key)})</span></div>
             ${taskSchema.help ? `<div class="card-sub">${escHtml(taskSchema.help)}</div>` : ''}
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span id="settings-save-status" class="${statusMeta.cls}">${escHtml(statusMeta.text)}</span>
             ${hasScheduler ? `<button type="button" id="btn-run-task-now" class="btn btn-ghost btn-sm">⚡ 立即插队执行</button>` : ''}
-            <button type="button" id="btn-save-config" class="btn btn-primary btn-sm" ${dirtyCount ? '' : 'disabled'}>💾 保存改动${dirtyCount ? ` (${dirtyCount})` : ''}</button>
+            <button type="button" id="btn-save-config" class="btn btn-primary btn-sm" ${dirtyCount && !saveInFlight ? '' : 'disabled'}>${dirtyCount ? `💾 立即保存 (${dirtyCount})` : '💾 已保存'}</button>
           </div>
         </div>
       </div>
@@ -150,7 +209,7 @@ export function createSettingsView(ctx) {
           </div>
           <div class="field-grid">
             ${grp.fields.map((f) => `
-              <div class="field-row ${highlightedSet.has(f.path) ? 'highlight' : ''}" data-row-path="${escHtml(f.path)}">
+              <div class="field-row ${highlightedSet.has(f.path) ? 'highlight' : ''} ${lastInvalidSet.has(f.path) ? 'invalid' : ''}" data-row-path="${escHtml(f.path)}">
                 <div>
                   <div class="field-label">${escHtml(f.name)}</div>
                   ${f.help ? `<div class="field-help">${escHtml(f.help)}</div>` : ''}
@@ -247,45 +306,119 @@ export function createSettingsView(ctx) {
     }
   }
 
-  function updateSaveBtn(root) {
-    const btn = root.querySelector('#btn-save-config');
-    if (!btn) return;
-    const cnt = Object.keys(dirtyChanges).length;
-    btn.disabled = cnt === 0;
-    btn.textContent = cnt ? `💾 保存改动 (${cnt})` : '💾 保存改动';
+  function scheduleAutoSave(root, delayMs) {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    if (delayMs <= 0) {
+      saveChanges(root, { manual: false });
+      return;
+    }
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null;
+      saveChanges(root, { manual: false });
+    }, delayMs);
   }
 
-  async function saveChanges(root) {
+  function syncSavedControlInPlace(panelEl, key, value) {
+    const el = panelEl.querySelector(`[data-path="${CSS.escape(key)}"]`);
+    if (!el || document.activeElement === el) return;
+    if (Object.prototype.hasOwnProperty.call(dirtyChanges, key)) return;
+    if (el.dataset.type === 'checkbox') {
+      el.checked = Boolean(value);
+    } else {
+      el.value = value == null ? '' : String(value);
+    }
+  }
+
+  async function saveChanges(root, { manual = false } = {}) {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    if (saveInFlight) {
+      savePending = true;
+      return;
+    }
     const keys = Object.keys(dirtyChanges);
     if (!keys.length) return;
+
+    const targetInstance = loadedInstance || ctx.getInstance();
     const payload = Object.assign({}, dirtyChanges);
+    saveInFlight = true;
+    updateSaveStatus(root, 'saving');
+
     try {
-      const res = await apiRequest(`/api/instances/${encodeURIComponent(ctx.getInstance())}/config`, {
+      const res = await apiRequest(`/api/instances/${encodeURIComponent(targetInstance)}/config`, {
         method: 'POST',
         body: JSON.stringify({ changes: payload }),
       });
+
+      const savedEntries = Object.entries(res.saved || {});
+      const sameView = Boolean(isMounted && root && loadedInstance === targetInstance && root.querySelector('#settings-panel'));
+      const panelEl = sameView ? root.querySelector('#settings-panel') : null;
+
       // Merge saved values (including save_callback side effects) into local config
-      for (const [k, v] of Object.entries(res.saved || {})) {
+      for (const [k, v] of savedEntries) {
         const [t, g, arg] = k.split('.');
         if (!config[t]) config[t] = {};
         if (!config[t][g]) config[t][g] = {};
         config[t][g][arg] = v;
-        delete dirtyChanges[k];
+        if (Object.prototype.hasOwnProperty.call(dirtyChanges, k) && dirtyChanges[k] === payload[k]) {
+          delete dirtyChanges[k];
+        }
+        lastInvalidSet.delete(k);
+        if (panelEl) {
+          const row = panelEl.querySelector(`[data-row-path="${CSS.escape(k)}"]`);
+          if (row) row.classList.remove('invalid');
+          syncSavedControlInPlace(panelEl, k, v);
+        }
       }
-      if (res.invalid && res.invalid.length) {
-        ctx.showToast(`部分字段校验未通过: ${res.invalid.join(', ')}`, 'error');
-        res.invalid.forEach((p) => {
-          const r = root.querySelector(`[data-row-path="${CSS.escape(p)}"]`);
-          if (r) r.classList.add('invalid');
-        });
-      } else {
-        ctx.showToast(`已保存 ${Object.keys(res.saved || {}).length} 项配置`, 'success');
-        // Refresh only the panel & dot indicators so left tree scroll never bounces
+
+      if (sameView) {
         syncTreeIndicators(root);
-        renderPanel(root, getHitTaskMap(), true);
+      }
+
+      if (res.invalid && res.invalid.length) {
+        res.invalid.forEach((p) => lastInvalidSet.add(p));
+        if (panelEl) {
+          res.invalid.forEach((p) => {
+            const r = panelEl.querySelector(`[data-row-path="${CSS.escape(p)}"]`);
+            if (r) r.classList.add('invalid');
+          });
+        }
+        ctx.showToast(`部分字段校验未通过: ${res.invalid.join(', ')}`, 'error');
+        updateSaveStatus(sameView ? root : null, 'error', '⚠ 部分字段校验失败');
+      } else {
+        const remaining = Object.keys(dirtyChanges).length;
+        const savedLabel = `已自动保存 ${formatTimeNow()}`;
+        lastSavedText = savedLabel;
+        if (remaining > 0) {
+          updateSaveStatus(sameView ? root : null, 'dirty');
+        } else {
+          updateSaveStatus(sameView ? root : null, 'saved', savedLabel);
+        }
+        if (manual) {
+          ctx.showToast(`已保存 ${savedEntries.length} 项配置`, 'success');
+        }
       }
     } catch (err) {
       ctx.showToast(`保存配置失败: ${err.message}`, 'error');
+      const sameView = Boolean(isMounted && root && loadedInstance === targetInstance);
+      updateSaveStatus(sameView ? root : null, 'error', '⚠ 保存失败，请重试');
+    } finally {
+      saveInFlight = false;
+      if (savePending) {
+        savePending = false;
+        if (Object.keys(dirtyChanges).length > 0) {
+          const nextRoot = isMounted && root && loadedInstance === targetInstance ? root : null;
+          saveChanges(nextRoot, { manual: false });
+        }
+      } else if (isMounted && root && loadedInstance === targetInstance) {
+        // Ensure button disabled state updates after saveInFlight turns false
+        updateSaveStatus(root);
+      }
     }
   }
 
@@ -320,6 +453,9 @@ export function createSettingsView(ctx) {
       btn.addEventListener('click', () => {
         const nextTask = btn.dataset.selectTask;
         if (nextTask === activeTask && root.querySelector('#settings-panel')) return;
+        if (autoSaveTimer || Object.keys(dirtyChanges).length) {
+          scheduleAutoSave(root, 0);
+        }
         activeTask = nextTask;
         // Update active highlight in-place and re-render ONLY the right panel; never rebuild or scroll-reset the left tree
         syncTreeIndicators(root);
@@ -332,16 +468,31 @@ export function createSettingsView(ctx) {
     panelEl.querySelectorAll('[data-path]').forEach((el) => {
       const path = el.dataset.path;
       const ftype = el.dataset.type;
-      const evt = (ftype === 'checkbox' || ftype === 'select') ? 'change' : 'input';
-      el.addEventListener(evt, () => {
-        dirtyChanges[path] = ftype === 'checkbox' ? el.checked : el.value;
-        updateSaveBtn(root);
-      });
+      if (ftype === 'checkbox' || ftype === 'select') {
+        el.addEventListener('change', () => {
+          dirtyChanges[path] = ftype === 'checkbox' ? el.checked : el.value;
+          updateSaveStatus(root, 'dirty');
+          scheduleAutoSave(root, 0);
+        });
+      } else {
+        el.addEventListener('input', () => {
+          dirtyChanges[path] = el.value;
+          updateSaveStatus(root, 'dirty');
+          scheduleAutoSave(root, 650);
+        });
+        const flushIfDirty = () => {
+          if (Object.prototype.hasOwnProperty.call(dirtyChanges, path)) {
+            scheduleAutoSave(root, 0);
+          }
+        };
+        el.addEventListener('change', flushIfDirty);
+        el.addEventListener('blur', flushIfDirty);
+      }
     });
 
     const saveBtn = panelEl.querySelector('#btn-save-config');
     if (saveBtn) {
-      saveBtn.addEventListener('click', () => saveChanges(root));
+      saveBtn.addEventListener('click', () => saveChanges(root, { manual: true }));
     }
 
     const runNowBtn = panelEl.querySelector('#btn-run-task-now');
@@ -366,13 +517,24 @@ export function createSettingsView(ctx) {
 
   return {
     mount(params) {
+      isMounted = true;
       loadAll(params && params.task).then(() => {
+        if (!isMounted) return;
         if (params && params.task) {
           const activeBtn = ctx.getViewport().querySelector(`#settings-tree [data-select-task="${CSS.escape(activeTask)}"]`);
           if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
         }
       });
     },
-    unmount() {},
+    unmount() {
+      if (autoSaveTimer) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+      }
+      if (Object.keys(dirtyChanges).length) {
+        saveChanges(null, { manual: false });
+      }
+      isMounted = false;
+    },
   };
 }

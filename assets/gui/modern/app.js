@@ -1,9 +1,9 @@
-import { apiRequest, escHtml, setAuthKey } from './api.js?v=5';
-import { createDashboardView } from './views/dashboard.js?v=5';
-import { createConsoleView } from './views/console.js?v=5';
-import { createSettingsView } from './views/settings.js?v=5';
-import { createErrorsView } from './views/errors.js?v=5';
-import { createUpdaterView } from './views/updater.js?v=5';
+import { apiRequest, escHtml, setAuthKey } from './api.js?v=6';
+import { createDashboardView } from './views/dashboard.js?v=6';
+import { createConsoleView } from './views/console.js?v=6';
+import { createSettingsView } from './views/settings.js?v=6';
+import { createErrorsView } from './views/errors.js?v=6';
+import { createUpdaterView } from './views/updater.js?v=6';
 
 const STATE_INFO = {
   1: { cls: 'status-running', text: '运行中' },

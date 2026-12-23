@@ -1,4 +1,4 @@
-import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=5';
+import { apiRequest, escHtml, formatBytes, formatNum } from '../api.js?v=6';
 
 export function createDashboardView(ctx) {
   let pollTimer = null;
