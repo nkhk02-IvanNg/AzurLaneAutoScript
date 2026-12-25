@@ -36,6 +36,7 @@ def retry(func):
             self (Adb):
         """
         init = None
+        saw_offline_or_timeout = False
         for _ in range(RETRY_TRIES):
             try:
                 if callable(init):
@@ -51,8 +52,11 @@ def retry(func):
 
                 def init():
                     self.adb_reconnect()
-            # AdbError
+            # AdbError (includes AdbTimeout)
             except AdbError as e:
+                msg = str(e).lower()
+                if 'offline' in msg or 'timeout' in msg:
+                    saw_offline_or_timeout = True
                 if handle_adb_error(e):
                     def init():
                         self.adb_reconnect()
@@ -76,6 +80,15 @@ def retry(func):
                     pass
 
         logger.critical(f'Retry {func.__name__}() failed')
+        if (
+            saw_offline_or_timeout
+            and not getattr(self, '_in_emulator_start', False)
+            and getattr(self, 'config', None) is not None
+            and getattr(self.config, 'Error_HandleError', False)
+            and getattr(self, 'emulator_instance', None) is not None
+        ):
+            logger.warning('Device stayed offline or timed out after retries, triggering emulator restart')
+            raise EmulatorNotRunningError(f'Device stayed offline or timed out in {func.__name__}()')
         raise RequestHumanTakeover
 
     return retry_wrapper

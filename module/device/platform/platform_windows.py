@@ -1,6 +1,8 @@
 import ctypes
+import json
 import re
 import subprocess
+import time
 
 from deploy.Windows.utils import DataProcessInfo
 from module.base.decorator import run_once
@@ -82,6 +84,129 @@ class PlatformWindows(PlatformBase, EmulatorManager):
 
         return count
 
+    @classmethod
+    def get_mumu12_info(cls, console_path: str, instance_id: int) -> dict:
+        """Query MuMuManager.exe info -v <id> safely with timeout."""
+        try:
+            res = subprocess.run(
+                [console_path, 'info', '-v', str(instance_id)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+            text = res.stdout.decode('utf-8', errors='replace').strip()
+            if not text:
+                return {}
+            data = json.loads(text)
+            if isinstance(data, dict):
+                if str(instance_id) in data and isinstance(data[str(instance_id)], dict):
+                    return data[str(instance_id)]
+                return data
+        except Exception as e:
+            logger.warning(f'Failed to query MuMu info for instance {instance_id}: {e}')
+        return {}
+
+    @classmethod
+    def stop_mumu12_instance(cls, console_path: str, instance_id: int, timeout: int = 15) -> bool:
+        """Gracefully shut down a single MuMu 12/15 instance; force-kill ONLY its PID if hung."""
+        info = cls.get_mumu12_info(console_path, instance_id)
+        target_pid = None
+        if info:
+            try:
+                raw_pid = info.get('pid')
+                if raw_pid:
+                    target_pid = int(raw_pid)
+            except (TypeError, ValueError):
+                target_pid = None
+
+        cmd = [console_path, 'control', '-v', str(instance_id), 'shutdown']
+        logger.info(f'Execute: {" ".join(cmd)}')
+        try:
+            subprocess.run(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+        except subprocess.TimeoutExpired:
+            logger.warning(f'MuMu instance {instance_id} shutdown command timed out after {timeout}s')
+        except OSError:
+            raise
+        except Exception as e:
+            logger.warning(f'MuMu instance {instance_id} shutdown command error: {e}')
+
+        # Poll until this specific instance stops
+        deadline = time.time() + timeout
+        stopped = False
+        while time.time() < deadline:
+            cur = cls.get_mumu12_info(console_path, instance_id)
+            if cur and not cur.get('is_process_started') and not cur.get('is_android_started'):
+                stopped = True
+                break
+            if target_pid is not None:
+                import psutil
+                if not psutil.pid_exists(target_pid):
+                    stopped = True
+                    break
+            time.sleep(1)
+
+        if not stopped:
+            import psutil
+            cur = cls.get_mumu12_info(console_path, instance_id)
+            pid_to_kill = target_pid
+            if cur and cur.get('pid'):
+                try:
+                    pid_to_kill = int(cur.get('pid'))
+                except (TypeError, ValueError):
+                    pass
+            if pid_to_kill:
+                try:
+                    proc = psutil.Process(pid_to_kill)
+                    pname = proc.name().lower()
+                    if any(k in pname for k in ('mumunxdevice', 'mumuplayer', 'nemuh', 'nemu')):
+                        logger.warning(f'Force killing hung MuMu instance {instance_id} PID={pid_to_kill} ({proc.name()})')
+                        proc.kill()
+                        proc.wait(timeout=5)
+                        stopped = True
+                    else:
+                        logger.warning(f'Refusing to kill PID {pid_to_kill}: unexpected name {proc.name()}')
+                except psutil.NoSuchProcess:
+                    stopped = True
+                except Exception as e:
+                    logger.warning(f'Failed to force kill MuMu instance {instance_id} PID={pid_to_kill}: {e}')
+            else:
+                killed = cls.kill_process_by_regex(
+                    rf'(MuMuNxDevice|MuMuPlayer).*(-v\s+{instance_id}(?:\s|$)|MuMuPlayer-[0-9.]+-{instance_id}(?:\s|$))'
+                )
+                stopped = killed > 0
+
+        if stopped:
+            time.sleep(2)
+            logger.info(f'MuMu instance {instance_id} stopped cleanly')
+        else:
+            logger.warning(f'MuMu instance {instance_id} may still be running after stop attempt')
+        return stopped
+
+    @classmethod
+    def start_mumu12_instance(cls, console_path: str, instance_id: int):
+        """Launch a single MuMu 12/15 instance via official control subcommand."""
+        cls.execute(f'"{console_path}" control -v {instance_id} launch')
+
+    @classmethod
+    def wait_mumu12_started(cls, console_path: str, instance_id: int, timeout: int = 180) -> bool:
+        """Wait until MuMuManager reports is_android_started=True for a specific instance."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            info = cls.get_mumu12_info(console_path, instance_id)
+            if info.get('is_android_started'):
+                logger.info(f'MuMu instance {instance_id} Android started')
+                return True
+            time.sleep(2)
+        logger.warning(f'MuMu instance {instance_id} did not report Android started within {timeout}s')
+        return False
+
     def _emulator_start(self, instance: EmulatorInstance):
         """
         Start a emulator without error handling
@@ -94,14 +219,15 @@ class PlatformWindows(PlatformBase, EmulatorManager):
             # NemuPlayer.exe -m nemu-12.0-x64-default
             self.execute(f'"{exe}" -m {instance.name}')
         elif instance == Emulator.MuMuPlayer12:
-            # MuMuManager.exe api -v 0 launch_player
+            # MuMuManager.exe control -v 0 launch
             # Launch via MuMuManager instead of MuMuPlayer.exe/MuMuNxMain.exe.
             # MuMuNxMain.exe is a GUI singleton, if two instances get launched at the same time,
             # the second launch request is handed over to a MuMuNxMain.exe that is still initializing
             # and gets silently dropped, while MuMuManager queues requests in backend service.
             if instance.MuMuPlayer12_id is None:
                 logger.warning(f'Cannot get MuMu instance index from name {instance.name}')
-            self.execute(f'"{Emulator.single_to_console(exe)}" api -v {instance.MuMuPlayer12_id} launch_player')
+                return
+            self.start_mumu12_instance(Emulator.single_to_console(exe), instance.MuMuPlayer12_id)
         elif instance == Emulator.LDPlayer14 or instance == Emulator.LDPlayer9:
             # ldconsole.exe launch --index 0 --mini
             # LDPlayer above 9 has `--mini` to start as minimized window, `--hide` to start with no frontend window
@@ -158,10 +284,11 @@ class PlatformWindows(PlatformBase, EmulatorManager):
                 rf')'
             )
         elif instance == Emulator.MuMuPlayer12:
-            # MuMuManager.exe api -v 1 shutdown_player
+            # MuMuManager.exe control -v 0 shutdown (with single-PID fallback if hung)
             if instance.MuMuPlayer12_id is None:
                 logger.warning(f'Cannot get MuMu instance index from name {instance.name}')
-            self.execute(f'"{Emulator.single_to_console(exe)}" api -v {instance.MuMuPlayer12_id} shutdown_player')
+                return
+            self.stop_mumu12_instance(Emulator.single_to_console(exe), instance.MuMuPlayer12_id)
         elif instance == Emulator.LDPlayerFamily:
             # ldconsole.exe quit --index 0
             self.execute(f'"{Emulator.single_to_console(exe)}" quit --index {instance.LDPlayer_id}')
@@ -317,27 +444,31 @@ class PlatformWindows(PlatformBase, EmulatorManager):
 
     def emulator_start(self):
         logger.hr('Emulator start', level=1)
-        for _ in range(3):
-            # Stop
-            if not self._emulator_function_wrapper(self._emulator_stop):
-                return False
-            # Start
-            if self._emulator_function_wrapper(self._emulator_start):
-                if self.emulator_start_watch():
-                    # Success
-                    return True
-                else:
-                    # Start command was sent but emulator didn't come online, stop and start again
-                    continue
-            else:
-                # Failed to start, stop and start again
-                if self._emulator_function_wrapper(self._emulator_stop):
-                    continue
-                else:
+        self._in_emulator_start = True
+        try:
+            for _ in range(3):
+                # Stop
+                if not self._emulator_function_wrapper(self._emulator_stop):
                     return False
+                # Start
+                if self._emulator_function_wrapper(self._emulator_start):
+                    if self.emulator_start_watch():
+                        # Success
+                        return True
+                    else:
+                        # Start command was sent but emulator didn't come online, stop and start again
+                        continue
+                else:
+                    # Failed to start, stop and start again
+                    if self._emulator_function_wrapper(self._emulator_stop):
+                        continue
+                    else:
+                        return False
 
-        logger.error('Failed to start emulator 3 times, stopped')
-        return False
+            logger.error('Failed to start emulator 3 times, stopped')
+            return False
+        finally:
+            self._in_emulator_start = False
 
     def emulator_stop(self):
         logger.hr('Emulator stop', level=1)

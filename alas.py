@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import inflection
 from cached_property import cached_property
 
-from module.base.decorator import del_cached_property
+from module.base.decorator import del_cached_property, has_cached_property
 from module.config.config import AzurLaneConfig, TaskEnd
 from module.config.deep import deep_get, deep_set
 from module.exception import *
@@ -72,8 +72,9 @@ class AzurLaneAutoScript:
             return True
         except EmulatorNotRunningError as e:
             logger.error(e)
-            self.save_error_log()
-            if self.config.Error_HandleError and getattr(self.device, 'emulator_instance', None) is not None:
+            if has_cached_property(self, 'device'):
+                self.save_error_log()
+            if command != 'emulator_restart' and self.config.Error_HandleError and getattr(self.device, 'emulator_instance', None) is not None:
                 logger.warning('Emulator appears dead or unresponsive, attempting automatic emulator restart...')
                 try:
                     if hasattr(self.device, 'nemu_ipc_release'):
@@ -187,6 +188,58 @@ class AzurLaneAutoScript:
     def restart(self):
         from module.handler.login import LoginHandler
         LoginHandler(self.config, device=self.device).app_restart()
+
+    def emulator_restart(self):
+        """Restart configured emulator instance (e.g. MuMu VM 0) and queue game Restart."""
+        logger.hr('Emulator restart', level=1)
+        restarted = False
+
+        if has_cached_property(self, 'device'):
+            try:
+                if hasattr(self.device, 'nemu_ipc_release'):
+                    self.device.nemu_ipc_release()
+            except Exception:
+                pass
+            restarted = bool(self.device.emulator_start())
+            del_cached_property(self, 'device')
+        elif (
+            os.name == 'nt'
+            and self.config.EmulatorInfo_Emulator == 'MuMuPlayer12'
+            and self.config.EmulatorInfo_path
+            and self.config.EmulatorInfo_name
+        ):
+            from module.device.platform.emulator_windows import Emulator, EmulatorInstance
+            from module.device.platform.platform_windows import PlatformWindows
+
+            inst = EmulatorInstance(
+                serial=self.config.Emulator_Serial,
+                name=self.config.EmulatorInfo_name,
+                path=self.config.EmulatorInfo_path,
+            )
+            mumu_id = inst.MuMuPlayer12_id
+            console_path = Emulator.single_to_console(inst.emulator.path)
+            if mumu_id is not None and console_path:
+                for attempt in range(3):
+                    logger.info(f'MuMu scheduled restart attempt {attempt + 1}/3 for instance {mumu_id}')
+                    PlatformWindows.stop_mumu12_instance(console_path, mumu_id)
+                    PlatformWindows.start_mumu12_instance(console_path, mumu_id)
+                    if PlatformWindows.wait_mumu12_started(console_path, mumu_id, timeout=180):
+                        restarted = True
+                        break
+            else:
+                logger.warning('Cannot resolve MuMu instance id/console path, falling back to Device.emulator_start()')
+                restarted = bool(self.device.emulator_start())
+                del_cached_property(self, 'device')
+        else:
+            restarted = bool(self.device.emulator_start())
+            del_cached_property(self, 'device')
+
+        if not restarted:
+            raise EmulatorNotRunningError('Scheduled emulator restart failed')
+
+        logger.info('Scheduled emulator restart succeeded, queuing game Restart')
+        self.config.task_delay(server_update=True)
+        self.config.task_call('Restart')
 
     def start(self):
         from module.handler.login import LoginHandler
@@ -595,9 +648,10 @@ class AzurLaneAutoScript:
                 self.config.task_call('Restart')
             # Get task
             task = self.get_next_task()
-            # Init device and change server
-            _ = self.device
-            self.device.config = self.config
+            # Init device and change server (skip for EmulatorRestart so hung ADB won't block it)
+            if task != 'EmulatorRestart':
+                _ = self.device
+                self.device.config = self.config
             # Skip first restart
             if self.is_first_task and task == 'Restart':
                 logger.info('Skip task `Restart` at scheduler start')
@@ -607,10 +661,11 @@ class AzurLaneAutoScript:
 
             # Run
             logger.info(f'Scheduler: Start task `{task}`')
-            self.device.stuck_record_clear()
-            self.device.click_record_clear()
+            if task != 'EmulatorRestart':
+                self.device.stuck_record_clear()
+                self.device.click_record_clear()
             logger.hr(task, level=0)
-            success = self.run(inflection.underscore(task))
+            success = self.run(inflection.underscore(task), skip_first_screenshot=(task == 'EmulatorRestart'))
             logger.info(f'Scheduler: End task `{task}`')
             self.is_first_task = False
 

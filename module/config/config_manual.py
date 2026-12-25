@@ -10,6 +10,7 @@ class ManualConfig:
 
     SCHEDULER_PRIORITY = """
     Restart
+    > EmulatorRestart
     > OpsiCrossMonth
     > Commission > Tactical > Research
     > Exercise

@@ -50,6 +50,10 @@
       "name": "Restart",
       "help": ""
     },
+    "EmulatorRestart": {
+      "name": "Restart Emulator",
+      "help": "Scheduled restart of this config's emulator instance (without affecting other instances), followed by restarting and logging into the game."
+    },
     "Main": {
       "name": "Main",
       "help": ""

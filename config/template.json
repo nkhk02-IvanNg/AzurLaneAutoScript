@@ -78,6 +78,19 @@
       "Storage": {}
     }
   },
+  "EmulatorRestart": {
+    "Scheduler": {
+      "Enable": false,
+      "NextRun": "2020-01-01 00:00:00",
+      "Command": "EmulatorRestart",
+      "SuccessInterval": 0,
+      "FailureInterval": 60,
+      "ServerUpdate": "05:30"
+    },
+    "Storage": {
+      "Storage": {}
+    }
+  },
   "Main": {
     "Scheduler": {
       "Enable": false,
