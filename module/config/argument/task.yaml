@@ -180,6 +180,9 @@ EventDaily:
       - Emotion
       - HpControl
       - EnemyPriority
+    EventRandomDaily:
+      - Scheduler
+      - EventRandomDaily
     RaidDaily:
       - Scheduler
       - RaidDaily

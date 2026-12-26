@@ -122,6 +122,10 @@
       "name": "活動每日SP圖",
       "help": ""
     },
+    "EventRandomDaily": {
+      "name": "每日隨機進階任務",
+      "help": "前往「任務 → 活動」辨識當天抽到的『進階PT每日隨機任務』，僅執行該項任務並自動領獎。"
+    },
     "RaidDaily": {
       "name": "共鬥活動每日",
       "help": ""
@@ -3152,6 +3156,44 @@
       "Clear": "清除",
       "EnterPassword": "輸入密碼",
       "ChooseFile": "選擇檔案"
+    }
+  },
+  "EventRandomDaily": {
+    "_info": {
+      "name": "每日隨機進階任務設定",
+      "help": "僅執行當天抽到的 1 項任務。"
+    },
+    "EventStage": {
+      "name": "活動關卡",
+      "help": "抽到「通過3次任意活動關卡」時運行的關卡（如 A1）。"
+    },
+    "AllowEquipEnhance": {
+      "name": "允許強化白裝",
+      "help": "僅篩選白色裝備並確認強化按鈕。"
+    },
+    "AllowOpenBox": {
+      "name": "允許開白科技箱",
+      "help": "自動開啟 1 個 T1 白色科技箱。"
+    },
+    "AllowBoxT2Fallback": {
+      "name": "白箱耗盡改開藍箱",
+      "help": "無白箱時改開 T2 藍箱。"
+    },
+    "AllowRetire": {
+      "name": "允許退役白皮",
+      "help": "僅退役 2 艘未鎖定白色艦船。"
+    },
+    "AllowEnhanceShip": {
+      "name": "允許強化艦船",
+      "help": "復用常規強化設定。"
+    },
+    "AllowDormFeed": {
+      "name": "允許後宅補糧",
+      "help": "僅使用最便宜食物。"
+    },
+    "AllowCombatFallback": {
+      "name": "擊沉/耗油自動刷圖",
+      "help": "未開啟主線/活動刷圖時自動補打活動關卡。"
     }
   }
 }

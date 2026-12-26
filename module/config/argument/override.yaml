@@ -26,6 +26,16 @@ EmulatorRestart:
     ServerUpdate:
       value: '05:30'
       display: display
+EventRandomDaily:
+  Scheduler:
+    Enable:
+      type: checkbox
+      value: false
+      option: [ true, false ]
+      display: display
+    SuccessInterval: 0
+    FailureInterval: 30
+    ServerUpdate: 00:00
 
 # ==================== Farm ====================
 

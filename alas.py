@@ -365,6 +365,10 @@ class AzurLaneAutoScript:
         from module.event.campaign_sp import CampaignSP
         CampaignSP(config=self.config, device=self.device).run()
 
+    def event_random_daily(self):
+        from module.event_random_daily.event_random_daily import EventRandomDaily
+        EventRandomDaily(config=self.config, device=self.device).run()
+
     def maritime_escort(self):
         from module.event.maritime_escort import MaritimeEscort
         MaritimeEscort(config=self.config, device=self.device).run()

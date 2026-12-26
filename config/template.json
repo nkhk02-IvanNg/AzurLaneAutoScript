@@ -1159,6 +1159,29 @@
       "Storage": {}
     }
   },
+  "EventRandomDaily": {
+    "Scheduler": {
+      "Enable": false,
+      "NextRun": "2020-01-01 00:00:00",
+      "Command": "EventRandomDaily",
+      "SuccessInterval": 0,
+      "FailureInterval": 30,
+      "ServerUpdate": "00:00"
+    },
+    "EventRandomDaily": {
+      "EventStage": "A1",
+      "AllowEquipEnhance": true,
+      "AllowOpenBox": true,
+      "AllowBoxT2Fallback": false,
+      "AllowRetire": true,
+      "AllowEnhanceShip": true,
+      "AllowDormFeed": true,
+      "AllowCombatFallback": false
+    },
+    "Storage": {
+      "Storage": {}
+    }
+  },
   "RaidDaily": {
     "Scheduler": {
       "Enable": false,

@@ -122,6 +122,10 @@
       "name": "Event Daily SP",
       "help": ""
     },
+    "EventRandomDaily": {
+      "name": "Event Random Daily",
+      "help": "Checks the Missions -> Event tab for today's UR random daily task (5 tokens/day, 10 on rerun), executes only the rolled task, and claims it. Requires screenshot calibration before enabling."
+    },
     "RaidDaily": {
       "name": "Raid Daily",
       "help": ""
@@ -3152,6 +3156,44 @@
       "Clear": "Clear",
       "EnterPassword": "Enter password",
       "ChooseFile": "Choose file"
+    }
+  },
+  "EventRandomDaily": {
+    "_info": {
+      "name": "Event Random Daily Settings",
+      "help": "Runs only the single random task rolled today."
+    },
+    "EventStage": {
+      "name": "Event Stage",
+      "help": "Stage to run for \"Clear 3 event stages\" (e.g. A1)."
+    },
+    "AllowEquipEnhance": {
+      "name": "Allow Common Equip Enhance",
+      "help": "Filters common (N) gear and verifies the Enhance button via OCR."
+    },
+    "AllowOpenBox": {
+      "name": "Allow Open T1 Tech Box",
+      "help": "Opens 1 T1 white tech box when rolled."
+    },
+    "AllowBoxT2Fallback": {
+      "name": "Fallback to T2 Box",
+      "help": "Open 1 T2 blue box if no T1 box is available."
+    },
+    "AllowRetire": {
+      "name": "Allow Retire Common Ships",
+      "help": "Retires only 2 unlocked common (N) ships."
+    },
+    "AllowEnhanceShip": {
+      "name": "Allow Ship Enhance",
+      "help": "Reuses regular Enhance settings."
+    },
+    "AllowDormFeed": {
+      "name": "Allow Dorm Feed",
+      "help": "Uses cheapest 1000-unit food; delays 60m if full."
+    },
+    "AllowCombatFallback": {
+      "name": "Combat Fallback",
+      "help": "Run event stage for sink/oil tasks when Main/Event are off."
     }
   }
 }

@@ -122,6 +122,10 @@
       "name": "毎日イベント海域SP",
       "help": ""
     },
+    "EventRandomDaily": {
+      "name": "イベント毎日ランダム",
+      "help": "「任務 → イベント」タブで当日のURランダム毎日任務をOCR判定し、該当任務のみ実行して受取します。"
+    },
     "RaidDaily": {
       "name": "Raid Daily",
       "help": ""
@@ -3152,6 +3156,44 @@
       "Clear": "消除",
       "EnterPassword": "パスワードを入力してください",
       "ChooseFile": "ファイルを選択してください"
+    }
+  },
+  "EventRandomDaily": {
+    "_info": {
+      "name": "イベント毎日ランダム設定",
+      "help": "当日出た1件のみ実行します。"
+    },
+    "EventStage": {
+      "name": "イベント海域",
+      "help": "「イベント海域3回クリア」で周回するステージ（例: A1）。"
+    },
+    "AllowEquipEnhance": {
+      "name": "N装備強化を許可",
+      "help": "N装備のみ絞り込みOCR確認後に強化。"
+    },
+    "AllowOpenBox": {
+      "name": "T1装備箱開封を許可",
+      "help": "T1装備箱を1個開封。"
+    },
+    "AllowBoxT2Fallback": {
+      "name": "T2装備箱フォールバック",
+      "help": "T1がない場合にT2を開封。"
+    },
+    "AllowRetire": {
+      "name": "N艦退役を許可",
+      "help": "未ロックN艦を2隻のみ退役。"
+    },
+    "AllowEnhanceShip": {
+      "name": "艦船強化を許可",
+      "help": "既存の強化設定を使用。"
+    },
+    "AllowDormFeed": {
+      "name": "寮舎食料補充を許可",
+      "help": "最安食料を使用。"
+    },
+    "AllowCombatFallback": {
+      "name": "撃沈/燃料消費フォールバック",
+      "help": "通常/イベント周回オフ時に海域を出撃。"
     }
   }
 }
