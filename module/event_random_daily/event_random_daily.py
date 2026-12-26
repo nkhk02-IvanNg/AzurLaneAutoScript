@@ -1,16 +1,22 @@
 """Targeted automation for UR event `进阶PT每日随机任务` (5 tokens/day, 10 on rerun).
 
-Design goals:
-- Zero edits to upstream core modules (`reward.py`, `storage.py`, `dorm.py`, `retire/*`, `event/*`).
-- Scans `page_mission` -> `活动` tab (`upper=6`) so it works across all past/current/future UR events
-  without depending on volatile event banner layouts or left-sidebar tab ordering.
-- Strictly resource-safe: only executes the single random task rolled today, and aborts `enhance_equip`
-  unless OCR explicitly confirms the `强化` button on a filtered common (N) item.
+Calibrated against real CN 1080p->720p screenshots (`2026-12-27`):
+- `page_mission` -> `活动` tab (`upper=6`):
+  - Cards have NO title line; horizontal white bottom borders sit ~152px apart (`y=234, 386, 537, 689`).
+  - Dynamic border detection handles arbitrary scroll offsets cleanly.
+  - Desc box: `(240, yb-106, 610, yb-62)` via `cnocr`, `letter=(235,235,235), threshold=128`.
+  - Progress box: `(580, yb-62, 672, yb-36)` via `DigitCounter`, `letter=(220,220,220), threshold=128`.
+  - Reward count: `(755, yb-44, 836, yb-10)` via `Digit`, `letter=(255,255,255), threshold=128`.
+- `page_storage` -> `装备` detail popup:
+  - Orange `强化` button sits at `(659, 625, 819, 675)` — matches existing `UPGRADE_ENTER.png`
+    crop `[624:674, 759:919]` with similarity `0.9688` (zero new asset PNGs needed).
 """
 
-import re
 from contextlib import contextmanager
-from typing import Optional
+from typing import List, Optional
+
+import cv2
+import numpy as np
 
 from module.base.button import Button
 from module.base.timer import Timer
@@ -19,11 +25,11 @@ from module.commission.commission import RewardCommission
 from module.config.deep import deep_get
 from module.dorm.dorm import RewardDorm
 from module.event.base import EventBase
-from module.event_random_daily.parser import ParsedRandomTask, parse_random_task_card
+from module.event_random_daily.parser import ParsedRandomTask, parse_mission_card
 from module.exercise.exercise import Exercise
 from module.gacha.gacha_reward import RewardGacha
 from module.logger import logger
-from module.ocr.ocr import Ocr
+from module.ocr.ocr import Digit, DigitCounter, Ocr
 from module.research.research import RewardResearch
 from module.retire.enhancement import Enhancement
 from module.retire.retirement import Retirement
@@ -36,39 +42,140 @@ from module.ui.page import page_dock, page_dorm, page_main, page_main_white, pag
 from module.ui.scroll import Scroll
 from module.ui.ui import UI
 
-# ---- Calibration regions (1280x720 CN baseline) ----
-# Derived from `module/reward/assets.py` (MISSION_SINGLE row 1: y=133..163, MISSION_UNFINISH: y=122..154).
-# Verify/refine against a live `page_mission` -> `活动` screenshot before setting Scheduler.Enable=true.
+# ---- Calibrated 1280x720 CN regions ----
 MISSION_LIST_SCROLL_AREA = Button(
     area=(1254, 90, 1264, 680), color=(), button=(1254, 90, 1264, 680), name='RANDOM_DAILY_SCROLL_AREA'
 )
 MISSION_LIST_SCROLL = Scroll(MISSION_LIST_SCROLL_AREA, color=(247, 211, 66), name='RANDOM_DAILY_SCROLL')
 
-# Visible mission cards on `page_mission` (4-5 rows fit on screen; step ~116px starting ~y=88).
-MISSION_ROW_Y_START = 88
-MISSION_ROW_STEP = 116
-MISSION_ROW_COUNT = 5
-MISSION_TITLE_X = (255, 845)
-MISSION_DESC_X = (255, 845)
-MISSION_PROGRESS_X = (860, 1020)
-MISSION_CLAIM_X = (1035, 1205)
+MISSION_DESC_X = (240, 610)
+MISSION_PROGRESS_X = (580, 672)
+MISSION_REWARD_X = (755, 836)
+MISSION_ICON_X = (700, 830)
+MISSION_CLAIM_X = (1090, 1245)
 
-# Safe secretary tap region in the center of `page_main` / `page_main_white`.
 SECRETARY_TAP_AREA = Button(
     area=(540, 260, 740, 440), color=(), button=(540, 260, 740, 440), name='SECRETARY_TAP_AREA'
 )
 
-# Equipment detail popup regions after clicking EQUIPMENT_GRIDS[0, 0] in `page_storage` -> equipment.
-# Guarded by explicit OCR verification (`'强化' in text`) before any click is sent!
-EQUIP_ENHANCE_BTN = Button(
-    area=(620, 490, 860, 620), color=(), button=(620, 490, 860, 620), name='EQUIP_ENHANCE_BTN'
-)
-EQUIP_ENHANCE_CONFIRM_BTN = Button(
-    area=(710, 520, 960, 660), color=(), button=(710, 520, 960, 660), name='EQUIP_ENHANCE_CONFIRM_BTN'
-)
+# Existing ALAS asset `./assets/cn/equipment/UPGRADE_ENTER.png` has the orange `强化` button at [624:674, 759:919].
+UPGRADE_TEMPLATE_PATH = './assets/cn/equipment/UPGRADE_ENTER.png'
+UPGRADE_TEMPLATE_CROP = (759, 624, 919, 674)  # (x1, y1, x2, y2)
+STORAGE_EQUIP_POPUP_SEARCH = (630, 595, 855, 700)
+UPGRADE_PANEL_SEARCH = (600, 480, 1220, 710)
+UPGRADE_MATCH_THRESHOLD = 0.85
 
-# Update this flag to True after verifying coordinates against real CN screenshots.
-CALIBRATED_MISSION_AND_EQUIP = False
+CALIBRATED_MISSION_AND_EQUIP = True
+
+_UPGRADE_TPL_CACHE = None
+
+
+def _get_upgrade_button_template():
+    global _UPGRADE_TPL_CACHE
+    if _UPGRADE_TPL_CACHE is None:
+        raw = cv2.imread(UPGRADE_TEMPLATE_PATH)
+        if raw is None:
+            return None
+        x1, y1, x2, y2 = UPGRADE_TEMPLATE_CROP
+        # ALAS screenshots are RGB; cv2.imread returns BGR.
+        _UPGRADE_TPL_CACHE = cv2.cvtColor(raw[y1:y2, x1:x2], cv2.COLOR_BGR2RGB)
+    return _UPGRADE_TPL_CACHE
+
+
+def find_upgrade_button_in_image(img_rgb, search_area):
+    """Locate the orange `强化` button inside `search_area` using ALAS's UPGRADE_ENTER template.
+
+    Returns:
+        (sim, (x1, y1, x2, y2)) if matched >= threshold, else (best_sim, None).
+    """
+    tpl = _get_upgrade_button_template()
+    if tpl is None or img_rgb is None:
+        return 0.0, None
+    sx1, sy1, sx2, sy2 = search_area
+    sub = img_rgb[sy1:sy2, sx1:sx2]
+    th, tw = tpl.shape[:2]
+    if sub.shape[0] < th or sub.shape[1] < tw:
+        return 0.0, None
+    res = cv2.matchTemplate(sub, tpl, cv2.TM_CCOEFF_NORMED)
+    _, max_val, _, max_loc = cv2.minMaxLoc(res)
+    if max_val >= UPGRADE_MATCH_THRESHOLD:
+        bx1 = sx1 + int(max_loc[0])
+        by1 = sy1 + int(max_loc[1])
+        return float(max_val), (bx1, by1, bx1 + tw, by1 + th)
+    return float(max_val), None
+
+
+def detect_mission_card_bottoms(img_rgb) -> List[int]:
+    """Detect visible `page_mission` card white horizontal bottom borders dynamically."""
+    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
+    row_bright = np.mean(gray[:, 200:1000], axis=1)
+    borders = np.where(row_bright > 145)[0]
+    groups = []
+    for y in borders:
+        if y < 190 or y > 712:
+            continue
+        if not groups or y > groups[-1][-1] + 5:
+            groups.append([int(y)])
+        else:
+            groups[-1].append(int(y))
+    return [int(np.mean(g)) for g in groups]
+
+
+def count_pink_ticket_pixels(img_rgb, yb: int) -> int:
+    """Count pink/magenta UR ticket pixels inside a mission row's reward icon."""
+    y1 = max(0, yb - 128)
+    y2 = max(y1 + 1, yb - 23)
+    icon = img_rgb[y1:y2, MISSION_ICON_X[0]:MISSION_ICON_X[1]]
+    r, g, b = icon[:, :, 0], icon[:, :, 1], icon[:, :, 2]
+    return int(np.sum((r > 180) & (g < 170) & (b > 160)))
+
+
+def scan_mission_rows_from_image(img_rgb) -> Optional[tuple]:
+    """Scan a 1280x720 RGB `page_mission` -> `活动` screenshot for `进阶PT每日随机任务`.
+
+    Returns:
+        (ParsedRandomTask, claim_button) if found, else None.
+    """
+    bottoms = detect_mission_card_bottoms(img_rgb)
+    for idx, yb in enumerate(bottoms):
+        b_desc = Button(
+            area=(MISSION_DESC_X[0], max(0, yb - 106), MISSION_DESC_X[1], max(1, yb - 62)),
+            color=(),
+            button=(MISSION_DESC_X[0], max(0, yb - 106), MISSION_DESC_X[1], max(1, yb - 62)),
+            name=f'RDT_DESC_{idx}',
+        )
+        b_prog = Button(
+            area=(MISSION_PROGRESS_X[0], max(0, yb - 62), MISSION_PROGRESS_X[1], max(1, yb - 36)),
+            color=(),
+            button=(MISSION_PROGRESS_X[0], max(0, yb - 62), MISSION_PROGRESS_X[1], max(1, yb - 36)),
+            name=f'RDT_PROG_{idx}',
+        )
+        b_rew = Button(
+            area=(MISSION_REWARD_X[0], max(0, yb - 44), MISSION_REWARD_X[1], max(1, yb - 10)),
+            color=(),
+            button=(MISSION_REWARD_X[0], max(0, yb - 44), MISSION_REWARD_X[1], max(1, yb - 10)),
+            name=f'RDT_REW_{idx}',
+        )
+        desc = Ocr(b_desc, lang='cnocr', letter=(235, 235, 235), threshold=128, name=b_desc.name).ocr(img_rgb)
+        if not desc:
+            continue
+        cur, _, total = DigitCounter(b_prog, letter=(220, 220, 220), threshold=128, name=b_prog.name).ocr(img_rgb)
+        rew = Digit(b_rew, letter=(255, 255, 255), threshold=128, name=b_rew.name).ocr(img_rgb)
+        pink = count_pink_ticket_pixels(img_rgb, yb)
+        parsed = parse_mission_card(desc, cur, total, reward_count=rew or None, pink_pixels=pink)
+        if parsed is not None:
+            claim_btn = Button(
+                area=(MISSION_CLAIM_X[0], max(0, yb - 110), MISSION_CLAIM_X[1], max(1, yb - 24)),
+                color=(),
+                button=(MISSION_CLAIM_X[0], max(0, yb - 110), MISSION_CLAIM_X[1], max(1, yb - 24)),
+                name=f'RDT_CLAIM_{idx}',
+            )
+            logger.info(
+                f'Found random daily task row {idx} (yb={yb}): key={parsed.task_key}, '
+                f'desc="{parsed.desc}", progress={parsed.current}/{parsed.total}, rew={rew}, pink={pink}'
+            )
+            return parsed, claim_btn
+    return None
 
 
 class EventRandomDaily(UI):
@@ -77,7 +184,6 @@ class EventRandomDaily(UI):
 
     @contextmanager
     def _temp_config(self, overrides: dict):
-        """Temporarily override attributes on `self.config` without persisting them."""
         saved = {}
         for k, v in overrides.items():
             if hasattr(self.config, k):
@@ -89,56 +195,8 @@ class EventRandomDaily(UI):
             for k, v in saved.items():
                 setattr(self.config, k, v)
 
-    def _row_buttons(self, idx: int):
-        y0 = MISSION_ROW_Y_START + idx * MISSION_ROW_STEP
-        title_btn = Button(
-            area=(MISSION_TITLE_X[0], y0, MISSION_TITLE_X[1], y0 + 38),
-            color=(),
-            button=(MISSION_TITLE_X[0], y0, MISSION_TITLE_X[1], y0 + 38),
-            name=f'RDT_TITLE_{idx}',
-        )
-        desc_btn = Button(
-            area=(MISSION_DESC_X[0], y0 + 38, MISSION_DESC_X[1], y0 + 82),
-            color=(),
-            button=(MISSION_DESC_X[0], y0 + 38, MISSION_DESC_X[1], y0 + 82),
-            name=f'RDT_DESC_{idx}',
-        )
-        prog_btn = Button(
-            area=(MISSION_PROGRESS_X[0], y0 + 20, MISSION_PROGRESS_X[1], y0 + 72),
-            color=(),
-            button=(MISSION_PROGRESS_X[0], y0 + 20, MISSION_PROGRESS_X[1], y0 + 72),
-            name=f'RDT_PROG_{idx}',
-        )
-        claim_btn = Button(
-            area=(MISSION_CLAIM_X[0], y0 + 18, MISSION_CLAIM_X[1], y0 + 78),
-            color=(),
-            button=(MISSION_CLAIM_X[0], y0 + 18, MISSION_CLAIM_X[1], y0 + 78),
-            name=f'RDT_CLAIM_{idx}',
-        )
-        return title_btn, desc_btn, prog_btn, claim_btn
-
     def _scan_visible_mission_rows(self) -> Optional[tuple]:
-        """OCR visible mission cards on `page_mission` -> `活动` tab.
-
-        Returns:
-            (ParsedRandomTask, claim_btn) if found, else None.
-        """
-        img = self.device.image
-        for idx in range(MISSION_ROW_COUNT):
-            title_btn, desc_btn, prog_btn, claim_btn = self._row_buttons(idx)
-            title = Ocr(title_btn, lang='cnocr', name=title_btn.name).ocr(img)
-            if not title:
-                continue
-            desc = Ocr(desc_btn, lang='cnocr', name=desc_btn.name).ocr(img)
-            prog = Ocr(prog_btn, lang='cnocr', alphabet='0123456789/', name=prog_btn.name).ocr(img)
-            parsed = parse_random_task_card(title, desc, prog)
-            if parsed is not None:
-                logger.info(
-                    f'Found random daily task on row {idx}: key={parsed.task_key}, '
-                    f'desc="{parsed.desc}", progress={parsed.current}/{parsed.total}'
-                )
-                return parsed, claim_btn
-        return None
+        return scan_mission_rows_from_image(self.device.image)
 
     def find_random_daily_task(self, max_pages: int = 8) -> Optional[tuple]:
         """Navigate to `page_mission` -> `活动` tab and scan for `进阶PT每日随机任务`."""
@@ -215,7 +273,6 @@ class EventRandomDaily(UI):
             logger.info('Tapping secretary ship center area')
             self.device.click(SECRETARY_TAP_AREA)
             self.device.sleep(1.5)
-            # Clear potential dialogue bubble on white/legacy main page.
             if self.appear(page_main_white.check_button, offset=(30, 30)) or self.appear(
                 page_main.check_button, offset=(30, 30)
             ):
@@ -302,12 +359,6 @@ class EventRandomDaily(UI):
         if not self._opt('AllowEquipEnhance', True):
             logger.info('AllowEquipEnhance disabled; delaying')
             return 'delay'
-        if not CALIBRATED_MISSION_AND_EQUIP:
-            logger.warning(
-                'EQUIP_ENHANCE_BTN is awaiting screenshot calibration; '
-                'skipping equip enhance safely instead of guessing coordinates.'
-            )
-            return 'delay'
         storage = StorageHandler(self.config, self.device)
         storage.ui_goto_storage()
         storage._storage_enter_equipment()
@@ -315,23 +366,38 @@ class EventRandomDaily(UI):
         self.device.click(EQUIPMENT_GRIDS[(0, 0)])
         self.device.sleep(0.6)
         self.device.screenshot()
-        btn_text = Ocr(EQUIP_ENHANCE_BTN, lang='cnocr', name='EQUIP_ENHANCE_CHECK').ocr(self.device.image)
-        if '强化' not in str(btn_text):
-            logger.warning(f'Equip enhance safety guard triggered (got "{btn_text}"); aborting without clicking')
+
+        sim, box = find_upgrade_button_in_image(self.device.image, STORAGE_EQUIP_POPUP_SEARCH)
+        if box is None:
+            logger.warning(
+                f'Storage equip popup `强化` button template match too low (sim={sim:.3f}); aborting safely'
+            )
             self.device.click(BACK_ARROW)
             return 'delay'
+
+        logger.info(f'Matched storage equip `强化` button (sim={sim:.3f}) at {box}')
+        enter_btn = Button(area=box, color=(), button=box, name='STORAGE_EQUIP_UPGRADE')
+        self.device.click(enter_btn)
+        self.device.sleep(0.8)
+
+        upgraded = 0
         for idx in range(max(1, remain)):
-            self.device.click(EQUIP_ENHANCE_BTN)
-            self.device.sleep(0.6)
             self.device.screenshot()
-            confirm_text = Ocr(
-                EQUIP_ENHANCE_CONFIRM_BTN, lang='cnocr', name='EQUIP_ENHANCE_CONFIRM'
-            ).ocr(self.device.image)
-            if re.search(r'强化|确定|确认', str(confirm_text)):
-                self.device.click(EQUIP_ENHANCE_CONFIRM_BTN)
-                self.device.sleep(0.8)
-            logger.info(f'Enhanced common equipment step {idx + 1}/{remain}')
-        return 'done'
+            c_sim, c_box = find_upgrade_button_in_image(self.device.image, UPGRADE_PANEL_SEARCH)
+            if c_box is None:
+                logger.warning(
+                    f'Upgrade confirm `强化` button not found on step {idx + 1}/{remain} (best_sim={c_sim:.3f})'
+                )
+                break
+            confirm_btn = Button(area=c_box, color=(), button=c_box, name='EQUIP_UPGRADE_CONFIRM')
+            self.device.click(confirm_btn)
+            upgraded += 1
+            logger.info(f'Enhanced common equipment step {upgraded}/{remain} (sim={c_sim:.3f} at {c_box})')
+            self.device.sleep(0.9)
+
+        self.device.click(BACK_ARROW)
+        self.device.sleep(0.5)
+        return 'recheck' if upgraded > 0 else 'delay'
 
     def _do_gacha(self, remain: int) -> str:
         gacha = RewardGacha(self.config, self.device)
@@ -394,15 +460,11 @@ class EventRandomDaily(UI):
 
     def run(self):
         logger.hr('Event random daily', level=1)
-        if not CALIBRATED_MISSION_AND_EQUIP:
-            logger.warning(
-                'EventRandomDaily layout is awaiting screenshot calibration; '
-                'provide `任务->活动` and `仓库->装备详情` screenshots to enable full auto-execution.'
-            )
-
         found = self.find_random_daily_task()
         if found is None:
-            logger.info('No active `进阶PT每日随机任务` found on `page_mission` -> `活动` tab (already claimed or no UR event)')
+            logger.info(
+                'No active `进阶PT每日随机任务` found on `page_mission` -> `活动` tab (already claimed or no UR event)'
+            )
             self.config.task_delay(server_update=True)
             return
 

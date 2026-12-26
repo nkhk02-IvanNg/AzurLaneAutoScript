@@ -124,7 +124,7 @@
     },
     "EventRandomDaily": {
       "name": "Event Random Daily",
-      "help": "Checks the Missions -> Event tab for today's UR random daily task (5 tokens/day, 10 on rerun), executes only the rolled task, and claims it. Requires screenshot calibration before enabling."
+      "help": "Checks the Missions -> Event tab for today's UR random daily task (5 tokens/day, 10 on rerun), executes only the rolled task, and claims it."
     },
     "RaidDaily": {
       "name": "Raid Daily",
