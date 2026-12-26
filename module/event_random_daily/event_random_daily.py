@@ -62,8 +62,16 @@ SECRETARY_TAP_AREA = Button(
 UPGRADE_TEMPLATE_PATH = './assets/cn/equipment/UPGRADE_ENTER.png'
 UPGRADE_TEMPLATE_CROP = (759, 624, 919, 674)  # (x1, y1, x2, y2)
 STORAGE_EQUIP_POPUP_SEARCH = (630, 595, 855, 700)
-UPGRADE_PANEL_SEARCH = (600, 480, 1220, 710)
 UPGRADE_MATCH_THRESHOLD = 0.85
+
+# Calibrated `强化 INFORM` confirmation popup (after clicking `强化` in storage equip detail):
+# Header reads exact '强化', orange confirm button `强化 [coin] 20` sits at (651, 554, 943, 606) with ~8887 orange px.
+UPGRADE_CONFIRM_HEADER = Button(area=(320, 102, 412, 142), color=(), button=(320, 102, 412, 142), name='UPGRADE_HDR')
+UPGRADE_CONFIRM_BTN = Button(area=(651, 554, 943, 606), color=(), button=(651, 554, 943, 606), name='UPGRADE_CONFIRM')
+UPGRADE_CANCEL_BTN = Button(area=(336, 554, 628, 606), color=(), button=(336, 554, 628, 606), name='UPGRADE_CANCEL')
+UPGRADE_COST_OCR = Button(area=(810, 562, 895, 598), color=(), button=(810, 562, 895, 598), name='UPGRADE_COST')
+UPGRADE_CONFIRM_ORANGE_MIN_PX = 5000
+UPGRADE_MAX_SAFE_COIN_COST = 100
 
 CALIBRATED_MISSION_AND_EQUIP = True
 
@@ -103,6 +111,22 @@ def find_upgrade_button_in_image(img_rgb, search_area):
         by1 = sy1 + int(max_loc[1])
         return float(max_val), (bx1, by1, bx1 + tw, by1 + th)
     return float(max_val), None
+
+
+def is_upgrade_confirm_popup(img_rgb) -> tuple:
+    """Verify the `强化 INFORM` modal is open and return (ok, coin_cost, header_text, orange_px)."""
+    if img_rgb is None:
+        return False, 0, '', 0
+    hdr = Ocr(UPGRADE_CONFIRM_HEADER, lang='cnocr', letter=(235, 235, 235), threshold=128, name='UPGRADE_HDR').ocr(
+        img_rgb
+    )
+    x1, y1, x2, y2 = UPGRADE_CONFIRM_BTN.area
+    sub = img_rgb[y1:y2, x1:x2]
+    r, g, b = sub[:, :, 0], sub[:, :, 1], sub[:, :, 2]
+    orange_px = int(np.sum((r > 180) & (g > 110) & (b < 100)))
+    ok = ('强化' in str(hdr)) and (orange_px >= UPGRADE_CONFIRM_ORANGE_MIN_PX)
+    cost = Digit(UPGRADE_COST_OCR, letter=(240, 240, 240), threshold=128, name='UPGRADE_COST').ocr(img_rgb) if ok else 0
+    return ok, int(cost or 0), str(hdr), orange_px
 
 
 def detect_mission_card_bottoms(img_rgb) -> List[int]:
@@ -383,18 +407,28 @@ class EventRandomDaily(UI):
         upgraded = 0
         for idx in range(max(1, remain)):
             self.device.screenshot()
-            c_sim, c_box = find_upgrade_button_in_image(self.device.image, UPGRADE_PANEL_SEARCH)
-            if c_box is None:
+            ok, cost, hdr, orange_px = is_upgrade_confirm_popup(self.device.image)
+            if not ok:
                 logger.warning(
-                    f'Upgrade confirm `强化` button not found on step {idx + 1}/{remain} (best_sim={c_sim:.3f})'
+                    f'Upgrade confirm popup not detected on step {idx + 1}/{remain} '
+                    f'(hdr="{hdr}", orange_px={orange_px})'
                 )
                 break
-            confirm_btn = Button(area=c_box, color=(), button=c_box, name='EQUIP_UPGRADE_CONFIRM')
-            self.device.click(confirm_btn)
+            if cost > UPGRADE_MAX_SAFE_COIN_COST:
+                logger.warning(
+                    f'Upgrade coin cost {cost} exceeds safe limit {UPGRADE_MAX_SAFE_COIN_COST}; aborting safely'
+                )
+                break
+            self.device.click(UPGRADE_CONFIRM_BTN)
             upgraded += 1
-            logger.info(f'Enhanced common equipment step {upgraded}/{remain} (sim={c_sim:.3f} at {c_box})')
+            logger.info(f'Enhanced common equipment step {upgraded}/{remain} (cost={cost}, orange_px={orange_px})')
             self.device.sleep(0.9)
 
+        # Close `强化 INFORM` modal cleanly via `取消` if still open; otherwise back out of storage popup.
+        self.device.screenshot()
+        if is_upgrade_confirm_popup(self.device.image)[0]:
+            self.device.click(UPGRADE_CANCEL_BTN)
+            self.device.sleep(0.5)
         self.device.click(BACK_ARROW)
         self.device.sleep(0.5)
         return 'recheck' if upgraded > 0 else 'delay'
