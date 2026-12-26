@@ -5,7 +5,9 @@ from module.combat.assets import GET_ITEMS_1, GET_ITEMS_2, GET_SHIP
 from module.exception import (GameNotRunningError, GamePageUnknownError,
                               RequestHumanTakeover, ScriptError)
 from module.exercise.assets import EXERCISE_PREPARATION
-from module.handler.assets import (AUTO_SEARCH_MENU_EXIT, BATTLE_PASS_NEW_SEASON, BATTLE_PASS_NOTICE, GAME_TIPS,
+from module.handler.assets import (AUTO_SEARCH_MENU_EXIT, BATTLE_PASS_NEW_SEASON, BATTLE_PASS_NOTICE,
+                                   BUY_SKIN_GIVE_GIFT_CHECKED, BUY_SKIN_GIVE_GIFT_CONFIRM,
+                                   BUY_SKIN_GIVE_GIFT_UNCHECKED, GAME_TIPS,
                                    LOGIN_ANNOUNCE, LOGIN_ANNOUNCE_2, LOGIN_CHECK, LOGIN_RETURN_SIGN,
                                    MAINTENANCE_ANNOUNCE, MONTHLY_PASS_NOTICE, OPENGL_WARNING_POPUP)
 from module.handler.info_handler import InfoHandler
@@ -386,6 +388,13 @@ class UI(InfoHandler):
             return True
         if self.appear_then_click(LOGIN_ANNOUNCE_2, offset=(30, 30), interval=3):
             return True
+        # 2026.12.24 New BUY_SKIN_GIVE_GIFT popup can also appear on page_main (not only during login)
+        if self.appear(BUY_SKIN_GIVE_GIFT_CONFIRM, offset=(5, 5), similarity=0.9):
+            if self.appear(BUY_SKIN_GIVE_GIFT_CHECKED, offset=(5, 5)):
+                if self.appear_then_click(BUY_SKIN_GIVE_GIFT_CONFIRM, offset=(5, 5), similarity=0.9, interval=3):
+                    return True
+            elif self.appear_then_click(BUY_SKIN_GIVE_GIFT_UNCHECKED, offset=(5, 5), interval=3):
+                return True
         if self.appear_then_click(GET_ITEMS_1, offset=True, interval=3):
             return True
         if self.appear_then_click(GET_ITEMS_2, offset=True, interval=3):
