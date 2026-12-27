@@ -71,6 +71,9 @@ UPGRADE_CONFIRM_HEADER = Button(area=(320, 102, 412, 142), color=(), button=(320
 UPGRADE_CONFIRM_BTN = Button(area=(651, 554, 943, 606), color=(), button=(651, 554, 943, 606), name='UPGRADE_CONFIRM')
 UPGRADE_CANCEL_BTN = Button(area=(336, 554, 628, 606), color=(), button=(336, 554, 628, 606), name='UPGRADE_CANCEL')
 UPGRADE_COST_OCR = Button(area=(810, 562, 895, 598), color=(), button=(810, 562, 895, 598), name='UPGRADE_COST')
+UPGRADE_DONE_CONTINUE_BTN = Button(
+    area=(560, 470, 720, 504), color=(), button=(560, 470, 720, 504), name='UPGRADE_DONE_CONTINUE'
+)
 UPGRADE_CONFIRM_ORANGE_MIN_PX = 5000
 UPGRADE_MAX_SAFE_COIN_COST = 200
 
@@ -130,11 +133,43 @@ def is_upgrade_confirm_popup(img_rgb) -> tuple:
     return ok, int(cost or 0), str(hdr), orange_px
 
 
+def is_upgrade_done_popup(img_rgb) -> bool:
+    """Detect the full-screen `强化完成 COMPLETED` (`点击继续`) overlay shown after each enhance step."""
+    if img_rgb is None:
+        return False
+    txt = Ocr(
+        UPGRADE_DONE_CONTINUE_BTN, lang='cnocr', letter=(220, 220, 220), threshold=100, name='UPGRADE_DONE_CNT'
+    ).ocr(img_rgb)
+    return '继续' in str(txt) or '点击' in str(txt)
+
+
+def is_upgrade_maxed_popup(img_rgb) -> bool:
+    """Detect the `到达强化上限` banner shown when a common item is already at max enhance level (+3)."""
+    if img_rgb is None:
+        return False
+    txt = Ocr(
+        UPGRADE_DONE_CONTINUE_BTN, lang='cnocr', letter=(220, 220, 220), threshold=100, name='UPGRADE_MAX_CHK'
+    ).ocr(img_rgb)
+    return '上限' in str(txt) or '到达强化' in str(txt)
+
+
+def count_yellow_bar_tip_pixels(img_rgb, yb: int) -> int:
+    """Count solid gold progress-bar pixels at the right tip (x=610..660); >=200 means COMPLETE."""
+    y1 = max(0, yb - 34)
+    y2 = max(y1 + 1, yb - 18)
+    tip = img_rgb[y1:y2, 610:660]
+    r, g, b = tip[:, :, 0], tip[:, :, 1], tip[:, :, 2]
+    return int(np.sum((r > 200) & (g > 170) & (b < 120)))
+
+
 def detect_mission_card_bottoms(img_rgb) -> List[int]:
     """Detect visible `page_mission` card white horizontal bottom borders dynamically."""
-    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
-    row_bright = np.mean(gray[:, 200:1000], axis=1)
-    borders = np.where(row_bright > 145)[0]
+    # Check neutral white/cool border lines (exclude bright yellow COMPLETE progress bars where R >> B).
+    strip = img_rgb[:, 200:1000, :].astype(np.int16)
+    gray = strip.mean(axis=2)
+    cool_mask = (gray > 145) & ((strip[:, :, 0] - strip[:, :, 2]) < 25)
+    row_ratio = np.mean(cool_mask, axis=1)
+    borders = np.where(row_ratio > 0.55)[0]
     groups = []
     for y in borders:
         if y < 190 or y > 712:
@@ -184,11 +219,23 @@ def scan_mission_rows_from_image(img_rgb) -> Optional[tuple]:
         desc = Ocr(b_desc, lang='cnocr', letter=(235, 235, 235), threshold=128, name=b_desc.name).ocr(img_rgb)
         if not desc:
             continue
-        cur, _, total = DigitCounter(b_prog, letter=(220, 220, 220), threshold=128, name=b_prog.name).ocr(img_rgb)
+        bar_tip_yellow = count_yellow_bar_tip_pixels(img_rgb, yb)
+        if bar_tip_yellow >= 200:
+            cur, total = 0, 0  # `COMPLETE` row hides numeric `n/n`; parser fills expected_total below.
+        else:
+            cur, _, total = DigitCounter(b_prog, letter=(220, 220, 220), threshold=128, name=b_prog.name).ocr(img_rgb)
         rew = Digit(b_rew, letter=(255, 255, 255), threshold=128, name=b_rew.name).ocr(img_rgb)
         pink = count_pink_ticket_pixels(img_rgb, yb)
         parsed = parse_mission_card(desc, cur, total, reward_count=rew or None, pink_pixels=pink)
         if parsed is not None:
+            if bar_tip_yellow >= 200:
+                parsed = ParsedRandomTask(
+                    task_key=parsed.task_key,
+                    title=parsed.title,
+                    desc=parsed.desc,
+                    current=parsed.total,
+                    total=parsed.total,
+                )
             claim_btn = Button(
                 area=(MISSION_CLAIM_X[0], max(0, yb - 110), MISSION_CLAIM_X[1], max(1, yb - 24)),
                 color=(),
@@ -197,7 +244,8 @@ def scan_mission_rows_from_image(img_rgb) -> Optional[tuple]:
             )
             logger.info(
                 f'Found random daily task row {idx} (yb={yb}): key={parsed.task_key}, '
-                f'desc="{parsed.desc}", progress={parsed.current}/{parsed.total}, rew={rew}, pink={pink}'
+                f'desc="{parsed.desc}", progress={parsed.current}/{parsed.total}, '
+                f'rew={rew}, pink={pink}, bar_tip_yellow={bar_tip_yellow}'
             )
             return parsed, claim_btn
     return None
@@ -380,42 +428,60 @@ class EventRandomDaily(UI):
         logger.info(f'Enhanced ship batch result: {enhanced}')
         return 'done' if enhanced > 0 else 'delay'
 
-    def _wait_upgrade_confirm_popup(self, timeout: float = 4.5) -> tuple:
-        """Poll until the `强化 INFORM` modal finishes animating in/refreshing."""
+    def _wait_upgrade_confirm_popup(self, timeout: float = 5.5) -> tuple:
+        """Poll until the `强化 INFORM` modal finishes animating in/refreshing (dismissing `强化完成` if shown)."""
         timer = Timer(timeout).start()
         last = (False, 0, '', 0)
         while not timer.reached():
             self.device.screenshot()
+            if is_upgrade_maxed_popup(self.device.image):
+                logger.info('Selected equipment reached max enhance level (`到达强化上限`)')
+                return False, -1, '到达强化上限', 0
+            if is_upgrade_done_popup(self.device.image):
+                logger.info('Dismissing `强化完成` overlay')
+                self.device.click(BACK_ARROW, control_check=False)
+                self.device.sleep(0.6)
+                continue
             last = is_upgrade_confirm_popup(self.device.image)
             if last[0]:
                 return last
             self.device.sleep(0.35)
         return last
 
-    def _close_equip_upgrade_modals(self, timeout: float = 8.0):
-        """Close `强化 INFORM` and equipment detail popups cleanly back to `page_storage`."""
+    def _close_equip_upgrade_modals(self, timeout: float = 10.0):
+        """Close `强化完成`, `强化 INFORM`, and equipment detail popups cleanly back to `page_storage`."""
         timer = Timer(timeout).start()
-        while not timer.reached():
+        attempts = 0
+        while not timer.reached() and attempts < 10:
+            attempts += 1
             self.device.screenshot()
             if self.appear(DISASSEMBLE, offset=(20, 20)):
                 return True
+            if is_upgrade_done_popup(self.device.image):
+                logger.info('Dismissing `强化完成` overlay')
+                self.device.click(BACK_ARROW if attempts % 2 == 1 else UPGRADE_DONE_CONTINUE_BTN, control_check=False)
+                self.device.sleep(0.6)
+                continue
             ok, _, _, _ = is_upgrade_confirm_popup(self.device.image)
             if ok:
                 logger.info('Closing `强化 INFORM` modal via `取消`')
-                self.device.click(UPGRADE_CANCEL_BTN)
+                self.device.click(UPGRADE_CANCEL_BTN, control_check=False)
                 self.device.sleep(0.6)
                 continue
             _, detail_box = find_upgrade_button_in_image(self.device.image, STORAGE_EQUIP_POPUP_SEARCH)
             if detail_box is not None:
                 logger.info('Closing equipment detail popup by tapping blank left margin')
-                self.device.click(Button(area=(80, 300, 180, 420), color=(), button=(80, 300, 180, 420), name='EQUIP_CLOSE'))
+                self.device.click(
+                    Button(area=(80, 300, 180, 420), color=(), button=(80, 300, 180, 420), name='EQUIP_CLOSE'),
+                    control_check=False,
+                )
                 self.device.sleep(0.5)
                 continue
             if self.appear(STORAGE_CHECK, offset=(20, 20)):
                 return True
-            # Still inside `强化成功` animation flash — tap safe blank margin to dismiss/advance.
-            self.device.click(Button(area=(80, 300, 180, 420), color=(), button=(80, 300, 180, 420), name='EQUIP_DISMISS'))
-            self.device.sleep(0.45)
+            # Fallback: alternate BACK_ARROW and center continue region for any completion overlay.
+            self.device.click(BACK_ARROW if attempts % 2 == 1 else UPGRADE_DONE_CONTINUE_BTN, control_check=False)
+            self.device.sleep(0.5)
         logger.warning('Timed out closing equip upgrade modal; attempting BACK_ARROW fallback')
         self.device.click(BACK_ARROW)
         self.device.sleep(0.5)
