@@ -37,7 +37,8 @@ from module.reward.assets import MISSION_MULTI, MISSION_SINGLE
 from module.reward.reward import Reward
 from module.storage.storage import EQUIPMENT_GRIDS, StorageFull, StorageHandler
 from module.tactical.tactical_class import RewardTacticalClass
-from module.ui.assets import BACK_ARROW, DORM_CHECK
+from module.ui.assets import BACK_ARROW, DORM_CHECK, STORAGE_CHECK
+from module.storage.assets import DISASSEMBLE
 from module.ui.page import page_dock, page_dorm, page_main, page_main_white, page_mission
 from module.ui.scroll import Scroll
 from module.ui.ui import UI
@@ -71,7 +72,7 @@ UPGRADE_CONFIRM_BTN = Button(area=(651, 554, 943, 606), color=(), button=(651, 5
 UPGRADE_CANCEL_BTN = Button(area=(336, 554, 628, 606), color=(), button=(336, 554, 628, 606), name='UPGRADE_CANCEL')
 UPGRADE_COST_OCR = Button(area=(810, 562, 895, 598), color=(), button=(810, 562, 895, 598), name='UPGRADE_COST')
 UPGRADE_CONFIRM_ORANGE_MIN_PX = 5000
-UPGRADE_MAX_SAFE_COIN_COST = 100
+UPGRADE_MAX_SAFE_COIN_COST = 200
 
 CALIBRATED_MISSION_AND_EQUIP = True
 
@@ -379,6 +380,47 @@ class EventRandomDaily(UI):
         logger.info(f'Enhanced ship batch result: {enhanced}')
         return 'done' if enhanced > 0 else 'delay'
 
+    def _wait_upgrade_confirm_popup(self, timeout: float = 4.5) -> tuple:
+        """Poll until the `强化 INFORM` modal finishes animating in/refreshing."""
+        timer = Timer(timeout).start()
+        last = (False, 0, '', 0)
+        while not timer.reached():
+            self.device.screenshot()
+            last = is_upgrade_confirm_popup(self.device.image)
+            if last[0]:
+                return last
+            self.device.sleep(0.35)
+        return last
+
+    def _close_equip_upgrade_modals(self, timeout: float = 8.0):
+        """Close `强化 INFORM` and equipment detail popups cleanly back to `page_storage`."""
+        timer = Timer(timeout).start()
+        while not timer.reached():
+            self.device.screenshot()
+            if self.appear(DISASSEMBLE, offset=(20, 20)):
+                return True
+            ok, _, _, _ = is_upgrade_confirm_popup(self.device.image)
+            if ok:
+                logger.info('Closing `强化 INFORM` modal via `取消`')
+                self.device.click(UPGRADE_CANCEL_BTN)
+                self.device.sleep(0.6)
+                continue
+            _, detail_box = find_upgrade_button_in_image(self.device.image, STORAGE_EQUIP_POPUP_SEARCH)
+            if detail_box is not None:
+                logger.info('Closing equipment detail popup by tapping blank left margin')
+                self.device.click(Button(area=(80, 300, 180, 420), color=(), button=(80, 300, 180, 420), name='EQUIP_CLOSE'))
+                self.device.sleep(0.5)
+                continue
+            if self.appear(STORAGE_CHECK, offset=(20, 20)):
+                return True
+            # Still inside `强化成功` animation flash — tap safe blank margin to dismiss/advance.
+            self.device.click(Button(area=(80, 300, 180, 420), color=(), button=(80, 300, 180, 420), name='EQUIP_DISMISS'))
+            self.device.sleep(0.45)
+        logger.warning('Timed out closing equip upgrade modal; attempting BACK_ARROW fallback')
+        self.device.click(BACK_ARROW)
+        self.device.sleep(0.5)
+        return False
+
     def _do_enhance_equip(self, remain: int) -> str:
         if not self._opt('AllowEquipEnhance', True):
             logger.info('AllowEquipEnhance disabled; delaying')
@@ -396,18 +438,17 @@ class EventRandomDaily(UI):
             logger.warning(
                 f'Storage equip popup `强化` button template match too low (sim={sim:.3f}); aborting safely'
             )
-            self.device.click(BACK_ARROW)
+            self._close_equip_upgrade_modals()
             return 'delay'
 
         logger.info(f'Matched storage equip `强化` button (sim={sim:.3f}) at {box}')
         enter_btn = Button(area=box, color=(), button=box, name='STORAGE_EQUIP_UPGRADE')
         self.device.click(enter_btn)
-        self.device.sleep(0.8)
+        self.device.sleep(0.6)
 
         upgraded = 0
         for idx in range(max(1, remain)):
-            self.device.screenshot()
-            ok, cost, hdr, orange_px = is_upgrade_confirm_popup(self.device.image)
+            ok, cost, hdr, orange_px = self._wait_upgrade_confirm_popup(timeout=4.5)
             if not ok:
                 logger.warning(
                     f'Upgrade confirm popup not detected on step {idx + 1}/{remain} '
@@ -422,15 +463,10 @@ class EventRandomDaily(UI):
             self.device.click(UPGRADE_CONFIRM_BTN)
             upgraded += 1
             logger.info(f'Enhanced common equipment step {upgraded}/{remain} (cost={cost}, orange_px={orange_px})')
-            self.device.sleep(0.9)
+            # Wait for the `强化成功` flash animation before polling step `idx + 2`.
+            self.device.sleep(1.2)
 
-        # Close `强化 INFORM` modal cleanly via `取消` if still open; otherwise back out of storage popup.
-        self.device.screenshot()
-        if is_upgrade_confirm_popup(self.device.image)[0]:
-            self.device.click(UPGRADE_CANCEL_BTN)
-            self.device.sleep(0.5)
-        self.device.click(BACK_ARROW)
-        self.device.sleep(0.5)
+        self._close_equip_upgrade_modals()
         return 'recheck' if upgraded > 0 else 'delay'
 
     def _do_gacha(self, remain: int) -> str:
