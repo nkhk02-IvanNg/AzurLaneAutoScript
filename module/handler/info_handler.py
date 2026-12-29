@@ -182,8 +182,9 @@ class InfoHandler(ModuleBase):
         return appear
 
     _low_emotion_ocr_timer = Timer(2)
+    _network_reconnect_ocr_timer = Timer(2)
 
-    def _read_popup_body_text(self):
+    def _read_popup_body_text(self, name='LOW_EMOTION_POPUP'):
         """
         OCR the text lines inside a standard game confirmation popup (x=360..920, y=260..470).
         Only invoked when both POPUP_CONFIRM and POPUP_CANCEL are visibly on screen.
@@ -213,12 +214,47 @@ class InfoHandler(ModuleBase):
         texts = []
         for y1, y2 in lines[:3]:
             area = (360, max(260, y1 - 4), 920, min(470, y2 + 4))
-            btn = Button(area=area, color=(), button=area, name='LOW_EMOTION_POPUP')
-            ocr = Ocr(btn, lang='cnocr', letter=letter, threshold=128, name='LOW_EMOTION_POPUP')
+            btn = Button(area=area, color=(), button=area, name=name)
+            ocr = Ocr(btn, lang='cnocr', letter=letter, threshold=128, name=name)
             text = ocr.ocr(self.device.image)
             if text:
                 texts.append(str(text))
         return ' '.join(texts)
+
+    def handle_network_reconnect_popup(self, name='RECONNECT'):
+        """
+        Safely detect and confirm transient network disconnect/reconnect modals
+        (e.g. '服务器连接失败，是否重新连接？ [111]') without blindly confirming
+        other two-button popups (such as OpSi Ash popups or exit confirmations).
+
+        Returns:
+            bool: True if a reconnect popup was confirmed.
+        """
+        if not self._network_reconnect_ocr_timer.reached():
+            return False
+        if not (self.appear(POPUP_CONFIRM, offset=self._popup_offset)
+                and self.appear(POPUP_CANCEL, offset=self._popup_offset)):
+            return False
+
+        self._network_reconnect_ocr_timer.reset()
+        try:
+            body_text = self._read_popup_body_text(name='NETWORK_RECONNECT_POPUP')
+        except Exception as e:
+            logger.warning(f'Network reconnect popup OCR check skipped: {e}')
+            return False
+
+        reconnect_keywords = (
+            '重新连接', '连接失败', '连接中断', '网络连接', '服务器连接',
+            '重新連線', '連線失敗', '連線中斷', '伺服器連線',
+            'reconnect', 'connection failed', 'disconnected', 'network error',
+            '再接続', '通信エラー', 'サーバーとの接続',
+        )
+        text_lower = body_text.lower()
+        if not any(kw in text_lower for kw in reconnect_keywords):
+            return False
+
+        logger.warning(f'Network reconnect popup detected: {body_text}')
+        return self.handle_popup_confirm(name, interval=0)
 
     def handle_combat_low_emotion(self):
         if self.emotion.is_ignore:

@@ -122,6 +122,8 @@ class MapEventHandler(EnemySearchingHandler):
             return 'guild_popup_cancel'
         if self.handle_ash_popup():
             return 'ash_popup'
+        if self.handle_network_reconnect_popup():
+            return 'network_reconnect'
         if self.handle_urgent_commission(drop=drop):
             return 'urgent_commission'
         if self.handle_story_skip():

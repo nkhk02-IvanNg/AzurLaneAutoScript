@@ -19,6 +19,12 @@ class ExerciseCombat(HpDaemon, OpponentChoose, Combat):
             else:
                 self.device.screenshot()
 
+            if self.handle_manjuu():
+                self.interval_reset(BATTLE_PREPARATION)
+                continue
+            if self.handle_network_reconnect_popup('EXERCISE_PREPARATION'):
+                self.interval_reset(BATTLE_PREPARATION)
+                continue
             if self.appear(BATTLE_PREPARATION, offset=(20, 20), interval=2):
                 # self.equipment_take_on()
                 pass

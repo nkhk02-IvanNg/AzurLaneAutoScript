@@ -241,6 +241,8 @@ class Combat(Combat_, MapEventHandler):
 
             if self.handle_combat_automation_confirm():
                 continue
+            if self.handle_network_reconnect_popup():
+                continue
 
             # End
             if self.handle_os_auto_search_map_option(drop=drop):

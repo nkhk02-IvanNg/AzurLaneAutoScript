@@ -1,7 +1,11 @@
 from module.base.button import Button
 from module.base.decorator import run_once
 from module.base.timer import Timer
-from module.combat.assets import GET_ITEMS_1, GET_ITEMS_2, GET_SHIP
+from module.combat.assets import (
+    BATTLE_STATUS_A, BATTLE_STATUS_B, BATTLE_STATUS_C, BATTLE_STATUS_D, BATTLE_STATUS_S,
+    EXP_INFO_A, EXP_INFO_B, EXP_INFO_C, EXP_INFO_D, EXP_INFO_S,
+    GET_ITEMS_1, GET_ITEMS_2, GET_SHIP, OPTS_INFO_D,
+)
 from module.exception import (GameNotRunningError, GamePageUnknownError,
                               RequestHumanTakeover, ScriptError)
 from module.exercise.assets import EXERCISE_PREPARATION
@@ -173,6 +177,7 @@ class UI(InfoHandler):
                 self.device.uninstall_minicap()
 
         orientation_timer = Timer(5)
+        battle_end_timer = Timer(1.5, count=3).start()
 
         timeout = Timer(10, count=20).start()
         while 1:
@@ -208,6 +213,9 @@ class UI(InfoHandler):
                 timeout.reset()
                 continue
             if self.ui_additional():
+                timeout.reset()
+                continue
+            if battle_end_timer.reached() and self.handle_ui_battle_end():
                 timeout.reset()
                 continue
 
@@ -644,6 +652,25 @@ class UI(InfoHandler):
             self.device.click(MAIN_TAB_SWITCH_WHITE)
             return True
 
+        return False
+
+    def handle_ui_battle_end(self):
+        """
+        Clear residual post-battle settlement screens (e.g. Victory S / EXP info / Exercise D-rank)
+        when ALAS starts or recovers right after a battle finishes without a HOME button.
+        Uses strict color + template matching to avoid false positives on page_main backdrops.
+        """
+        for button in (
+            BATTLE_STATUS_S, BATTLE_STATUS_A, BATTLE_STATUS_B, BATTLE_STATUS_C, BATTLE_STATUS_D,
+            EXP_INFO_S, EXP_INFO_A, EXP_INFO_B, EXP_INFO_C, EXP_INFO_D,
+            OPTS_INFO_D,
+        ):
+            if button.appear_on(self.device.image, threshold=15) \
+                    and button.match(self.device.image, offset=(5, 5), similarity=0.85):
+                if self.get_interval_timer(button, interval=2).reached_and_reset():
+                    logger.info(f'UI additional: {button}')
+                    self.device.click(button)
+                    return True
         return False
 
     def handle_idle_page(self):
