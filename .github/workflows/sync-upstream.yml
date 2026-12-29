@@ -35,12 +35,17 @@ jobs:
           git fetch upstream master
 
           ALERT_TITLE="[Sync Alert] 上游 ALAS 自动同步存在合并冲突"
-          EXISTING_ISSUE=$(gh issue list --state open --search "in:title \"${ALERT_TITLE}\"" --json number --jq '.[0].number // empty')
+          EXISTING_ISSUE=$(gh issue list --state open --search "in:title \"${ALERT_TITLE}\"" --json number --jq '.[0].number // empty' 2>/dev/null || true)
 
           if git merge-base --is-ancestor upstream/master HEAD; then
             echo "Already up to date with LmeSzinc/AzurLaneAutoScript:master."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "### Sync Upstream ALAS" >> "$GITHUB_STEP_SUMMARY"
+              echo "Already up to date with \`LmeSzinc/AzurLaneAutoScript:master\`." >> "$GITHUB_STEP_SUMMARY"
+            fi
             if [ -n "$EXISTING_ISSUE" ]; then
-              gh issue close "$EXISTING_ISSUE" --comment "上游更新已同步完毕，冲突已解决。"
+              gh issue close "$EXISTING_ISSUE" --comment "上游更新已同步完毕，冲突已解决。" || \
+                echo "::warning::Unable to close issue #${EXISTING_ISSUE} (Issues may be disabled or token lacks permission)."
             fi
             exit 0
           fi
@@ -50,8 +55,13 @@ jobs:
           if git merge --no-edit -m "Merge upstream LmeSzinc/AzurLaneAutoScript:master" upstream/master; then
             git push origin master
             echo "Successfully merged and pushed upstream updates!"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "### Sync Upstream ALAS" >> "$GITHUB_STEP_SUMMARY"
+              echo "Successfully merged and pushed upstream commit \`${UPSTREAM_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
+            fi
             if [ -n "$EXISTING_ISSUE" ]; then
-              gh issue close "$EXISTING_ISSUE" --comment "上游提交 \`${UPSTREAM_SHA}\` 已成功自动合并，同步已恢复正常。"
+              gh issue close "$EXISTING_ISSUE" --comment "上游提交 \`${UPSTREAM_SHA}\` 已成功自动合并，同步已恢复正常。" || \
+                echo "::warning::Unable to close issue #${EXISTING_ISSUE} (Issues may be disabled or token lacks permission)."
             fi
           else
             CONFLICTS=$(git diff --name-only --diff-filter=U | sed 's/^/- `/' | sed 's/$/`/')
@@ -68,14 +78,26 @@ jobs:
           ### 触发运行
           ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
 
-          解决冲突并推送到 \`master\` 后，下次同步成功会自动关闭此 Issue。
+          解决冲突并推送到 \`master\` 后，下次同步成功会自动恢复正常。
           EOF
             )
 
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "## Merge Conflict Detected (\`${UPSTREAM_SHA}\`)"
+                echo ""
+                echo "$BODY"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+
             if [ -n "$EXISTING_ISSUE" ]; then
-              gh issue comment "$EXISTING_ISSUE" --body "$BODY"
+              if ! gh issue comment "$EXISTING_ISSUE" --body "$BODY"; then
+                echo "::warning::Unable to comment on issue #${EXISTING_ISSUE} (Issues may be disabled or token lacks permission); conflict details written to Step Summary."
+              fi
             else
-              gh issue create --title "$ALERT_TITLE" --body "$BODY"
+              if ! gh issue create --title "$ALERT_TITLE" --body "$BODY"; then
+                echo "::warning::Unable to create GitHub Issue (Issues may be disabled on this fork or token lacks permission); conflict details written to Step Summary."
+              fi
             fi
             exit 1
           fi
