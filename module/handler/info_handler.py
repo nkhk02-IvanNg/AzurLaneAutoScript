@@ -183,6 +183,7 @@ class InfoHandler(ModuleBase):
 
     _low_emotion_ocr_timer = Timer(2)
     _network_reconnect_ocr_timer = Timer(2)
+    _item_expire_ocr_timer = Timer(2)
 
     def _read_popup_body_text(self, name='LOW_EMOTION_POPUP'):
         """
@@ -255,6 +256,76 @@ class InfoHandler(ModuleBase):
 
         logger.warning(f'Network reconnect popup detected: {body_text}')
         return self.handle_popup_confirm(name, interval=0)
+
+    def handle_item_expire_popup(self):
+        """
+        Detect and close the expiring-item reminder modal ('道具即将超时' / '以下道具的有效期不足24小时')
+        that can appear on login or daily reset with Cancel / Go-to-Depot buttons and a top-right red X.
+        Clicking the red X dismisses the modal without navigating to the Depot.
+
+        Returns:
+            bool: True if the expiring-item popup was dismissed.
+        """
+        # Fast visual gate (zero OCR overhead on normal screens):
+        # Match MAINTENANCE_ANNOUNCE's red [X] template in the wider modal's top-right corner
+        # without mutating MAINTENANCE_ANNOUNCE's own offset state.
+        MAINTENANCE_ANNOUNCE.ensure_template()
+        tpl = MAINTENANCE_ANNOUNCE.image
+        search_area = (945, 123, 1050, 198)
+        search_img = self.image_crop(search_area, copy=False)
+        if search_img.shape[0] < tpl.shape[0] or search_img.shape[1] < tpl.shape[1]:
+            return False
+        res = cv2.matchTemplate(search_img, tpl, cv2.TM_CCOEFF_NORMED)
+        _, sim, _, max_loc = cv2.minMaxLoc(res)
+        if sim < 0.85:
+            return False
+
+        # Verify modal chrome: blue header bar, grey Cancel button, blue Go-to-Depot button.
+        if not color_similar(get_color(self.device.image, (550, 145, 950, 180)), (90, 122, 181), threshold=40):
+            return False
+        if not color_similar(get_color(self.device.image, (380, 540, 565, 582)), (189, 190, 191), threshold=35):
+            return False
+        if not color_similar(get_color(self.device.image, (715, 540, 900, 582)), (120, 160, 211), threshold=40):
+            return False
+
+        if not self._item_expire_ocr_timer.reached():
+            return False
+        self._item_expire_ocr_timer.reset()
+
+        try:
+            from module.ocr.ocr import Ocr
+            texts = []
+            for area, label in (
+                ((240, 138, 520, 185), 'ITEM_EXPIRE_TITLE'),
+                ((240, 195, 620, 232), 'ITEM_EXPIRE_SUBTITLE'),
+            ):
+                btn = Button(area=area, color=(), button=area, name=label)
+                ocr = Ocr(btn, lang='cnocr', letter=(245, 245, 245), threshold=128, name=label)
+                text = ocr.ocr(self.device.image)
+                if text:
+                    texts.append(str(text))
+            header_text = ' '.join(texts)
+        except Exception as e:
+            logger.warning(f'Item expire popup OCR check skipped: {e}')
+            return False
+
+        expire_keywords = (
+            '即将超时', '即将过期', '有效期',
+            '即將超時', '即將過期',
+            'expir', '有効期限', 'まもなく期限',
+        )
+        text_lower = header_text.lower()
+        if not any(kw in text_lower for kw in expire_keywords):
+            return False
+
+        x1 = search_area[0] + int(max_loc[0])
+        y1 = search_area[1] + int(max_loc[1])
+        x2 = x1 + int(tpl.shape[1])
+        y2 = y1 + int(tpl.shape[0])
+        close_btn = Button(area=(x1, y1, x2, y2), color=(), button=(x1, y1, x2, y2), name='ITEM_EXPIRE_CLOSE')
+        logger.warning(f'Item expire popup detected: {header_text}')
+        self.device.click(close_btn)
+        return True
 
     def handle_combat_low_emotion(self):
         if self.emotion.is_ignore:

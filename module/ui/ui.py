@@ -433,6 +433,9 @@ class UI(InfoHandler):
                 logger.info(f'UI additional: {name}')
                 self.device.click(AVATAR_EXPIRED)
                 return True
+        # Expiring items reminder popup ('道具即将超时' / '以下道具的有效期不足24小时')
+        if self.handle_item_expire_popup():
+            return True
         # BuildShipRemindLayer
         if self.appear_then_click(POPUP_CONFIRM, offset=(-155, 2, -144, 35), interval=2):
             return True

@@ -245,5 +245,135 @@ class TestSyncUpstreamWorkflowHardening(unittest.TestCase):
         self.assertIn('exit 1', script)
 
 
+class TestItemExpirePopupRegression(unittest.TestCase):
+    """Regression for error dir 1798560253384 ('道具即将超时' expiring-item modal on login/page_main)."""
+
+    def setUp(self):
+        self._prev_server = server.server
+        server.server = 'cn'
+
+    def tearDown(self):
+        server.server = self._prev_server
+
+    def _make_item_expire_canvas(self):
+        from module.handler.assets import MAINTENANCE_ANNOUNCE
+        MAINTENANCE_ANNOUNCE.ensure_template()
+        tpl = MAINTENANCE_ANNOUNCE.image
+        canvas = np.zeros((720, 1280, 3), dtype=np.uint8)
+        # Place red [X] at (966, 138) matching the wider modal's top-right corner
+        h, w = tpl.shape[:2]
+        canvas[138:138 + h, 966:966 + w] = tpl
+        # Blue header bar, grey Cancel button, blue Go-to-Depot button
+        canvas[145:180, 550:950] = (90, 122, 181)
+        canvas[540:582, 380:565] = (189, 190, 191)
+        canvas[540:582, 715:900] = (120, 160, 211)
+        return canvas
+
+    def test_dismisses_item_expire_popup_and_rejects_unrelated_or_plain_screens(self):
+        h = object.__new__(InfoHandler)
+        h._item_expire_ocr_timer = Timer(2)
+        clicked = []
+        h.device = SimpleNamespace(
+            image=self._make_item_expire_canvas(),
+            click=lambda btn: clicked.append((str(btn), btn.area)),
+        )
+
+        # Confirm keywords trigger red [X] click at matched position (without entering Depot)
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=['道具即将超时', '以下道具的有效期不足24小时']):
+            self.assertTrue(h.handle_item_expire_popup())
+        self.assertEqual(len(clicked), 1)
+        self.assertEqual(clicked[0][0], 'ITEM_EXPIRE_CLOSE')
+        self.assertEqual(clicked[0][1][:2], (966, 138))
+
+        # Immediate second call is rate-limited by Timer(2)
+        clicked.clear()
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=AssertionError('OCR should be rate-limited')):
+            self.assertFalse(h.handle_item_expire_popup())
+        self.assertEqual(clicked, [])
+
+        # Unrelated modal text with identical chrome must NOT be clicked
+        h._item_expire_ocr_timer = Timer(2)
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=['确认公告', '服务器维护通知']):
+            self.assertFalse(h.handle_item_expire_popup())
+        self.assertEqual(clicked, [])
+
+        # Plain screen fails fast at visual gate without ever invoking OCR
+        h._item_expire_ocr_timer = Timer(2)
+        h.device.image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=AssertionError('Visual gate must short-circuit OCR')):
+            self.assertFalse(h.handle_item_expire_popup())
+
+    def test_ui_page_main_popups_dispatches_item_expire_popup(self):
+        ui = object.__new__(UI)
+        ui.handle_guild_popup_cancel = MagicMock(return_value=False)
+        ui.appear_then_click = MagicMock(return_value=False)
+        ui.handle_reminder = MagicMock(return_value=False)
+        ui.handle_reflux = MagicMock(return_value=False)
+        ui.appear = MagicMock(return_value=False)
+        ui.handle_item_expire_popup = MagicMock(return_value=True)
+
+        self.assertTrue(ui.ui_page_main_popups())
+        ui.handle_item_expire_popup.assert_called_once()
+
+
+class TestHomographyHighResEdgeFallbackRegression(unittest.TestCase):
+    """Regression for error dir 1798562707975 (event_20261216_cn A2 top border lost on 1080p->720p)."""
+
+    def test_high_res_fallback_recovers_missing_axis_only_when_high_res_active(self):
+        import cv2
+        from module.base.button import Button
+        from module.config.config import AzurLaneConfig
+        from module.map_detection.homography import Homography
+
+        cfg = AzurLaneConfig('template')
+        cfg.HOMO_EDGE_DETECT = True
+        cfg.HOMO_EDGE_COLOR_RANGE = (0, 17)
+        cfg.HOMO_EDGE_HOUGHLINES_THRESHOLD = 200
+        cfg.HOMO_TILE = (140, 140)
+
+        hm = Homography(cfg)
+        hm.homo_loaded = True
+        hm.homo_size = (600, 500)
+        hm.homo_data = np.eye(3, dtype=np.float32)
+        hm.homo_invt = np.eye(3, dtype=np.float32)
+        hm.ui_mask_homo_stroke = np.full((500, 600), 255, dtype=np.uint8)
+
+        # Synthetic rectified frame: sea background=90, left vertical border x=140 at gray=10 (<=17),
+        # top horizontal border y=140 anti-aliased to gray=26 (missed by (0,17), caught by (0,33)).
+        warped = np.full((500, 600), 90, dtype=np.uint8)
+        warped[140:490, 139:142] = 10   # sharp left border
+        warped[139:142, 140:560] = 26   # anti-aliased top border (1080p->720p)
+
+        def fake_tile_center(self_hm, _img, **_kw):
+            self_hm.homo_loca = np.array([0.0, 0.0])
+            self_hm.map_inner = np.array([350.0, 320.0])
+            return True
+
+        dummy_rgb = np.zeros((720, 1280, 3), dtype=np.uint8)
+        prev_flag = Button._high_res_active
+        try:
+            with patch.object(Homography, 'warp', return_value=warped.copy()), \
+                    patch.object(Homography, 'search_tile_center', fake_tile_center):
+                # Native 720p: strict (0, 17) untouched -> left found, lower missed
+                Button._high_res_active = False
+                hm.detect(dummy_rgb)
+                self.assertTrue(bool(hm.left_edge))
+                self.assertFalse(bool(hm.lower_edge))
+                self.assertEqual(hm._map_edge_count, (1, 0))
+
+            with patch.object(Homography, 'warp', return_value=warped.copy()), \
+                    patch.object(Homography, 'search_tile_center', fake_tile_center):
+                # 1080p->720p active: fallback (0, 33) recovers missing horizontal edge while keeping strict left edge
+                Button._high_res_active = True
+                hm.detect(dummy_rgb)
+                self.assertTrue(bool(hm.left_edge))
+                self.assertTrue(bool(hm.lower_edge))
+                self.assertFalse(bool(hm.right_edge))
+                self.assertFalse(bool(hm.upper_edge))
+                self.assertEqual(hm._map_edge_count, (1, 1))
+        finally:
+            Button._high_res_active = prev_flag
+
+
 if __name__ == '__main__':
     unittest.main()

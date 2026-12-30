@@ -226,10 +226,45 @@ class Homography:
             #                              cv2.inRange(image_trans, *self.config.HOMO_EDGE_COLOR_RANGE))
             # image_edge = cv2.bitwise_and(image_edge, self.ui_mask_homo_stroke)
             cv2.dilate(image_edge, kernel, dst=image_edge)
-            cv2.inRange(image_trans, *self.config.HOMO_EDGE_COLOR_RANGE, dst=image_trans)
+            from module.base.button import Button
+            low, high = self.config.HOMO_EDGE_COLOR_RANGE
+            need_high_res_fallback = bool(Button._high_res_active and low == 0 and high < 33)
+            if need_high_res_fallback:
+                image_edge_base = image_edge.copy()
+                image_trans_gray = image_trans.copy()
+            cv2.inRange(image_trans, low, high, dst=image_trans)
             cv2.bitwise_and(image_edge, image_trans, dst=image_edge)
             cv2.bitwise_and(image_edge, self.ui_mask_homo_stroke, dst=image_edge)
             self.detect_edges(image_edge, hough_th=self.config.HOMO_EDGE_HOUGHLINES_THRESHOLD)
+
+            if need_high_res_fallback and (
+                (not self.lower_edge and not self.upper_edge)
+                or (not self.left_edge and not self.right_edge)
+            ):
+                # 1080p->720p INTER_AREA downsampling + homography warp anti-aliases thin 1-2px
+                # dark outer map borders with adjacent sea tiles, lifting rectified grayscale
+                # values from <=17 to ~18..33. Retry only missing axis(es) with ALAS's (0, 33) default.
+                strict_lower, strict_upper = self.lower_edge, self.upper_edge
+                strict_left, strict_right = self.left_edge, self.right_edge
+                strict_vert_count, strict_hori_count = self._map_edge_count
+
+                cv2.inRange(image_trans_gray, 0, 33, dst=image_trans_gray)
+                cv2.bitwise_and(image_edge_base, image_trans_gray, dst=image_edge_base)
+                cv2.bitwise_and(image_edge_base, self.ui_mask_homo_stroke, dst=image_edge_base)
+                self.detect_edges(image_edge_base, hough_th=self.config.HOMO_EDGE_HOUGHLINES_THRESHOLD)
+
+                fb_vert_count, fb_hori_count = self._map_edge_count
+                if strict_lower or strict_upper:
+                    self.lower_edge, self.upper_edge = strict_lower, strict_upper
+                    hori_count = strict_hori_count
+                else:
+                    hori_count = fb_hori_count
+                if strict_left or strict_right:
+                    self.left_edge, self.right_edge = strict_left, strict_right
+                    vert_count = strict_vert_count
+                else:
+                    vert_count = fb_vert_count
+                self._map_edge_count = (vert_count, hori_count)
 
         # Log
         time_cost = round(time.time() - start_time, 3)
