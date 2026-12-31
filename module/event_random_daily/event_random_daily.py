@@ -28,9 +28,11 @@ from module.event.base import EventBase
 from module.event_random_daily.parser import ParsedRandomTask, parse_mission_card
 from module.exercise.exercise import Exercise
 from module.gacha.gacha_reward import RewardGacha
+from module.gacha.ui import GachaUI
 from module.logger import logger
 from module.ocr.ocr import Digit, DigitCounter, Ocr
 from module.research.research import RewardResearch
+from module.retire.assets import IN_RETIREMENT_CHECK
 from module.retire.enhancement import Enhancement
 from module.retire.retirement import Retirement
 from module.reward.assets import MISSION_MULTI, MISSION_SINGLE
@@ -39,7 +41,7 @@ from module.storage.storage import EQUIPMENT_GRIDS, StorageFull, StorageHandler
 from module.tactical.tactical_class import RewardTacticalClass
 from module.ui.assets import BACK_ARROW, DORM_CHECK, STORAGE_CHECK
 from module.storage.assets import DISASSEMBLE
-from module.ui.page import page_dock, page_dorm, page_main, page_main_white, page_mission
+from module.ui.page import page_build, page_dock, page_dorm, page_main, page_main_white, page_mission
 from module.ui.scroll import Scroll
 from module.ui.ui import UI
 
@@ -370,21 +372,23 @@ class EventRandomDaily(UI):
         dorm = RewardDorm(self.config, self.device)
         self.ui_ensure(page_dorm)
         dorm.dorm_feed_enter()
-        food, fill = dorm.dorm_food_get()
-        if not food or food[0].amount <= 0:
-            logger.warning('No cheapest dorm food (1000 unit) available; delaying')
-            return 'delay'
-        if fill < 1000:
-            logger.info(f'Dorm food storage almost full (to_fill={fill} < 1000); delaying 60m')
-            return 'delay_long'
-        clicks = min(max(1, remain), food[0].amount, fill // 1000)
-        logger.info(f'Feeding dorm cheapest food x {clicks} (to_fill={fill})')
-        btn = dorm._dorm_food.buttons[0]
-        for _ in range(clicks):
-            self.device.click(btn)
-            self.device.sleep((0.45, 0.7))
-        self.ui_back(DORM_CHECK)
-        return 'done' if clicks >= remain else 'delay'
+        try:
+            food, fill = dorm.dorm_food_get()
+            if not food or food[0].amount <= 0:
+                logger.warning('No cheapest dorm food (1000 unit) available; delaying')
+                return 'delay'
+            if fill < 1000:
+                logger.info(f'Dorm food storage almost full (to_fill={fill} < 1000); delaying 60m')
+                return 'delay_long'
+            clicks = min(max(1, remain), food[0].amount, fill // 1000)
+            logger.info(f'Feeding dorm cheapest food x {clicks} (to_fill={fill})')
+            btn = dorm._dorm_food.buttons[0]
+            for _ in range(clicks):
+                self.device.click(btn)
+                self.device.sleep((0.45, 0.7))
+            return 'done' if clicks >= remain else 'delay'
+        finally:
+            self.ui_back(DORM_CHECK)
 
     def _do_open_box(self, remain: int) -> str:
         if not self._opt('AllowOpenBox', True):
@@ -408,15 +412,55 @@ class EventRandomDaily(UI):
         logger.info(f'Opened {opened}/{remain} tech box(es)')
         return 'done' if opened >= remain else 'delay'
 
+    def _enter_retirement(self, retire: Retirement, timeout: float = 12.0) -> bool:
+        """Navigate to `page_build` and enter the retirement dock (`IN_RETIREMENT_CHECK`) via the sidebar's bottom tab."""
+        self.ui_ensure(page_build)
+        gacha_ui = GachaUI(self.config, self.device)
+        end_timer = Timer(timeout).start()
+        click_interval = Timer(2.5)
+        skip_first = True
+        while True:
+            if skip_first:
+                skip_first = False
+            else:
+                self.device.screenshot()
+
+            if retire.handle_game_tips():
+                end_timer.reset()
+                click_interval.clear()
+                continue
+            if self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)):
+                return True
+            if end_timer.reached():
+                logger.warning('Failed to enter retirement view (`IN_RETIREMENT_CHECK`) from page_build; aborting safely')
+                return False
+
+            _, minimum, maximum = gacha_ui._gacha_side_navbar.get_info(main=gacha_ui)
+            if minimum is not None and maximum is not None and maximum >= 3 and click_interval.reached():
+                retire_btn = gacha_ui._gacha_side_navbar.grids.buttons[maximum]
+                logger.info(f'Entering retirement via {retire_btn} (gacha sidebar range {(minimum, maximum)})')
+                self.device.click(retire_btn)
+                click_interval.reset()
+
     def _do_retire(self, remain: int) -> str:
         if not self._opt('AllowRetire', True):
             logger.info('AllowRetire disabled; delaying')
             return 'delay'
         retire = Retirement(self.config, self.device)
-        self.ui_ensure(page_dock)
-        retired = retire.retire_ships_old(amount=max(1, remain), rarity=('N',))
-        logger.info(f'Retired {retired}/{remain} common (N) ship(s)')
-        return 'done' if retired >= remain else 'delay'
+        if not self._enter_retirement(retire):
+            return 'delay'
+        try:
+            retire.handle_dock_cards_loading()
+            if not self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)):
+                logger.warning('Lost retirement view (`IN_RETIREMENT_CHECK`) after dock load; aborting safely')
+                return 'delay'
+            retired = retire.retire_ships_old(amount=max(1, remain), rarity=('N',))
+            logger.info(f'Retired {retired}/{remain} common (N) ship(s)')
+            return 'done' if retired >= remain else 'delay'
+        finally:
+            self.device.screenshot()
+            if self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)):
+                retire._retirement_quit()
 
     def _do_enhance_ship(self, remain: int) -> str:
         if not self._opt('AllowEnhanceShip', True):
@@ -424,6 +468,7 @@ class EventRandomDaily(UI):
             return 'delay'
         enh = Enhancement(self.config, self.device)
         self.ui_ensure(page_dock)
+        enh.handle_dock_cards_loading()
         enhanced = enh.enhance_ships()
         logger.info(f'Enhanced ship batch result: {enhanced}')
         return 'done' if enhanced > 0 else 'delay'

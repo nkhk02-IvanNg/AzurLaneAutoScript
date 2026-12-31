@@ -184,6 +184,7 @@ class InfoHandler(ModuleBase):
     _low_emotion_ocr_timer = Timer(2)
     _network_reconnect_ocr_timer = Timer(2)
     _item_expire_ocr_timer = Timer(2)
+    _item_expired_convert_ocr_timer = Timer(2)
 
     def _read_popup_body_text(self, name='LOW_EMOTION_POPUP'):
         """
@@ -257,7 +258,7 @@ class InfoHandler(ModuleBase):
         logger.warning(f'Network reconnect popup detected: {body_text}')
         return self.handle_popup_confirm(name, interval=0)
 
-    def handle_item_expire_popup(self):
+    def _handle_item_expiring_soon_popup(self):
         """
         Detect and close the expiring-item reminder modal ('道具即将超时' / '以下道具的有效期不足24小时')
         that can appear on login or daily reset with Cancel / Go-to-Depot buttons and a top-right red X.
@@ -326,6 +327,93 @@ class InfoHandler(ModuleBase):
         logger.warning(f'Item expire popup detected: {header_text}')
         self.device.click(close_btn)
         return True
+
+    def _handle_item_expired_convert_popup(self):
+        """
+        Detect and confirm the expired-item auto-conversion modal ('超时道具已自动转化' /
+        '指挥官不在的时间里，有以下道具已经过期并转换') that appears on daily/monthly reset
+        with two side-by-side item panels, a yellow '>>' arrow, and a single centered blue Confirm button.
+
+        Returns:
+            bool: True if the expired-item conversion popup was confirmed.
+        """
+        img = self.device.image
+        if img is None or img.shape[0] < 720 or img.shape[1] < 1280:
+            return False
+
+        # Fast visual gate (zero OCR overhead on normal screens):
+        # 1) Centered blue Confirm button at (540, 515, 746, 567)
+        btn_sub = img[515:567, 540:746]
+        r, g, b = btn_sub[:, :, 0], btn_sub[:, :, 1], btn_sub[:, :, 2]
+        blue_px = int(np.sum((b > 155) & (g > 105) & (g < 190) & (r < 115)))
+        if blue_px < 5500:
+            return False
+
+        # 2) Yellow '>>' conversion arrow centered between left/right item panels
+        arr_sub = img[325:365, 625:665]
+        ar, ag, ab = arr_sub[:, :, 0], arr_sub[:, :, 1], arr_sub[:, :, 2]
+        yel_px = int(np.sum((ar > 195) & (ag > 165) & (ab < 85)))
+        if yel_px < 25:
+            return False
+
+        # 3) Dark scrim flanking the centered button (excludes 2-button Cancel/Confirm modals)
+        #    and dark header backdrop flanking the centered title (immune to item counts inside panels).
+        if max(get_color(img, (360, 520, 500, 565))) >= 155 or max(get_color(img, (780, 520, 920, 565))) >= 155:
+            return False
+        if max(get_color(img, (220, 145, 430, 175))) >= 140 or max(get_color(img, (850, 145, 1060, 175))) >= 140:
+            return False
+
+        if not self._item_expired_convert_ocr_timer.reached():
+            return False
+        self._item_expired_convert_ocr_timer.reset()
+
+        try:
+            from module.ocr.ocr import Ocr
+            texts = []
+            for area, label in (
+                ((480, 144, 800, 178), 'ITEM_EXPIRED_CONVERT_TITLE'),
+                ((400, 190, 880, 224), 'ITEM_EXPIRED_CONVERT_SUBTITLE'),
+            ):
+                btn = Button(area=area, color=(), button=area, name=label)
+                ocr = Ocr(btn, lang='cnocr', letter=(245, 245, 245), threshold=128, name=label)
+                text = ocr.ocr(img)
+                if text:
+                    texts.append(str(text))
+            header_text = ' '.join(texts)
+        except Exception as e:
+            logger.warning(f'Item expired-convert popup OCR check skipped: {e}')
+            return False
+
+        convert_keywords = (
+            '超时道具', '自动转化', '动转化', '已经过期', '过期并转换',
+            '超時道具', '自動轉化', '已經過期',
+            'expired', 'converted', '期限切れ', '自動変換',
+        )
+        text_lower = header_text.lower()
+        if not any(kw in text_lower for kw in convert_keywords):
+            return False
+
+        confirm_btn = Button(
+            area=(545, 518, 740, 564), color=(), button=(545, 518, 740, 564), name='ITEM_EXPIRED_CONVERT_CONFIRM'
+        )
+        logger.warning(f'Item expired-convert popup detected: {header_text}')
+        self.device.click(confirm_btn)
+        return True
+
+    def handle_item_expire_popup(self):
+        """
+        Detect and dismiss both expiring-item modals that can appear on login or daily/monthly reset:
+        1) '道具即将超时' (red X close)
+        2) '超时道具已自动转化' (centered blue Confirm button)
+
+        Returns:
+            bool: True if either modal was handled.
+        """
+        if self._handle_item_expiring_soon_popup():
+            return True
+        if self._handle_item_expired_convert_popup():
+            return True
+        return False
 
     def handle_combat_low_emotion(self):
         if self.emotion.is_ignore:

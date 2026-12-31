@@ -276,6 +276,9 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
             rarity = self._retire_rarity
         logger.hr('Retirement')
         logger.info(f'Amount={amount}. Rarity={rarity}')
+        if not self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)):
+            logger.warning('Not on retirement screen (`IN_RETIREMENT_CHECK` missing); aborting retire_ships_old safely')
+            return 0
 
         # transfer N R SR SSR to filter name
         correspond_name = {
@@ -295,18 +298,29 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
         if self._retire_keep_common_cv:
             self._have_kept_cv = False
 
+        no_select_retry = 0
         while amount:
+            if not self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)):
+                logger.warning('Left retirement screen (`IN_RETIREMENT_CHECK` missing); aborting retire_ships_old safely')
+                break
             selected = self._retirement_choose(
                 amount=10 if amount > 10 else amount, target_rarity=rarity)
-            total += selected
             if selected == 0:
                 break
             self.device.screenshot()
             if not self.match_template_color(SHIP_CONFIRM, offset=(30, 30)):
+                no_select_retry += 1
+                if not self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)) or no_select_retry >= 3:
+                    logger.warning(
+                        f'No ship selected after {no_select_retry} attempt(s) or left retirement view; aborting'
+                    )
+                    break
                 logger.warning('No ship selected, retrying')
                 continue
 
+            no_select_retry = 0
             self._retirement_confirm()
+            total += selected
 
             amount -= selected
             if amount <= 0:
@@ -315,8 +329,9 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
             self.handle_dock_cards_loading()
             continue
 
-        self.dock_sort_method_dsc_set(True, wait_loading=False)
-        self.dock_filter_set()
+        if self.appear(IN_RETIREMENT_CHECK, offset=(20, 20)):
+            self.dock_sort_method_dsc_set(True, wait_loading=False)
+            self.dock_filter_set()
         logger.info(f'Total retired: {total}')
         return total
 

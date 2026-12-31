@@ -315,6 +315,52 @@ class TestItemExpirePopupRegression(unittest.TestCase):
         self.assertTrue(ui.ui_page_main_popups())
         ui.handle_item_expire_popup.assert_called_once()
 
+    def _make_item_expired_convert_canvas(self):
+        canvas = np.full((720, 1280, 3), 55, dtype=np.uint8)
+        # Centered blue Confirm button (533..753, 512..570)
+        canvas[512:570, 533:753] = (82, 130, 190)
+        # Yellow '>>' conversion arrow (633..659, 333..356)
+        canvas[335:355, 635:655] = (235, 200, 30)
+        return canvas
+
+    def test_confirms_expired_item_convert_popup_and_rejects_non_matching_screens(self):
+        """Regression for error dir 1798646648801 ('超时道具已自动转化' modal during Exercise/reset)."""
+        h = object.__new__(InfoHandler)
+        h._item_expire_ocr_timer = Timer(2)
+        h._item_expired_convert_ocr_timer = Timer(2)
+        clicked = []
+        h.device = SimpleNamespace(
+            image=self._make_item_expired_convert_canvas(),
+            click=lambda btn: clicked.append((str(btn), btn.area)),
+        )
+
+        # Matches cnocr output seen on real screenshot 1798646648801
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=['超时道具户动转化', '指挥官不在的时间里，有以下道具已经过期并转换']):
+            self.assertTrue(h.handle_item_expire_popup())
+        self.assertEqual(len(clicked), 1)
+        self.assertEqual(clicked[0][0], 'ITEM_EXPIRED_CONVERT_CONFIRM')
+        self.assertEqual(clicked[0][1], (545, 518, 740, 564))
+
+        # Rate-limited within Timer(2)
+        clicked.clear()
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=AssertionError('OCR should be rate-limited')):
+            self.assertFalse(h.handle_item_expire_popup())
+        self.assertEqual(clicked, [])
+
+        # Unrelated OCR text must NOT be confirmed
+        h._item_expired_convert_ocr_timer = Timer(2)
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=['系统提示', '确认继续执行']):
+            self.assertFalse(h.handle_item_expire_popup())
+        self.assertEqual(clicked, [])
+
+        # Two-button modal (bright grey Cancel on left) fails fast at visual gate without OCR
+        h._item_expired_convert_ocr_timer = Timer(2)
+        two_btn_canvas = self._make_item_expired_convert_canvas()
+        two_btn_canvas[520:565, 360:500] = (190, 190, 190)
+        h.device.image = two_btn_canvas
+        with patch('module.ocr.ocr.Ocr.ocr', side_effect=AssertionError('Visual gate must reject 2-button modal')):
+            self.assertFalse(h.handle_item_expire_popup())
+
 
 class TestHomographyHighResEdgeFallbackRegression(unittest.TestCase):
     """Regression for error dir 1798562707975 (event_20261216_cn A2 top border lost on 1080p->720p)."""
