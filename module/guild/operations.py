@@ -369,6 +369,15 @@ class GuildOperations(GuildBase):
                 # Use long interval because the game needs a few seconds to choose the ships
                 self.device.click(GUILD_DISPATCH_RECOMMEND)
                 continue
+            if (
+                not dispatched
+                and not self.image_color_count(GUILD_DISPATCH_FLEET, color=(82, 93, 221), threshold=20, count=500)
+                and self.appear(GUILD_DISPATCH_FLEET_UNFILLED, offset=(20, 20), similarity=0.78)
+                and self.appear(GUILD_DISPATCH_RECOMMEND, offset=(20, 20), interval=3)
+            ):
+                # Fallback when semi-transparent unfilled button shifts slightly brighter under high-res scaling
+                self.device.click(GUILD_DISPATCH_RECOMMEND)
+                continue
             if not dispatched and self.appear(GUILD_DISPATCH_FLEET, offset=(20, 20), interval=3):
                 # GUILD_DISPATCH_FLEET and GUILD_DISPATCH_FLEET_UNFILLED has same feature but different colors
                 # check background blue for double check

@@ -421,5 +421,132 @@ class TestHomographyHighResEdgeFallbackRegression(unittest.TestCase):
             Button._high_res_active = prev_flag
 
 
+class TestGuildDispatchAndAkashiSafetyRegressions(unittest.TestCase):
+    """Regressions for 1798754553128..1798754805388 (Guild dispatch) and 1798744007561 (Akashi false positive)."""
+
+    def test_guild_dispatch_fallback_clicks_recommend_when_unfilled_below_strict_threshold(self):
+        from module.guild.assets import (
+            GUILD_DISPATCH_FLEET,
+            GUILD_DISPATCH_FLEET_UNFILLED,
+            GUILD_DISPATCH_IN_PROGRESS,
+            GUILD_DISPATCH_RECOMMEND,
+        )
+        from module.guild.operations import GuildOperations
+
+        g = object.__new__(GuildOperations)
+        clicked = []
+        frame = {'n': 0}
+
+        def next_frame():
+            frame['n'] += 1
+
+        g.device = SimpleNamespace(
+            screenshot=next_frame,
+            click=lambda btn: clicked.append(str(btn)),
+        )
+        g.interval_clear = MagicMock()
+
+        # Frame 0: unfilled button misses strict 0.85, matches 0.78 fallback + blue_count=0 -> clicks RECOMMEND
+        # Frame 1: fleet now filled (blue_count=True) -> clicks GUILD_DISPATCH_FLEET
+        # Frame 2: popup confirm -> dispatched=True
+        # Frame 3: GUILD_DISPATCH_IN_PROGRESS -> breaks cleanly
+        def fake_appear(btn, offset=(20, 20), interval=0, similarity=0.85):
+            n = frame['n']
+            if n == 0:
+                if btn == GUILD_DISPATCH_FLEET_UNFILLED:
+                    return similarity < 0.85
+                if btn == GUILD_DISPATCH_RECOMMEND:
+                    return True
+                return False
+            if n == 1:
+                return btn == GUILD_DISPATCH_FLEET
+            if n == 3:
+                return btn == GUILD_DISPATCH_IN_PROGRESS
+            return False
+
+        g.appear = MagicMock(side_effect=fake_appear)
+        g.image_color_count = MagicMock(side_effect=lambda *_a, **_kw: frame['n'] >= 1)
+        g.handle_popup_confirm = MagicMock(side_effect=lambda *_a, **_kw: frame['n'] == 2)
+
+        g._guild_operations_dispatch_execute(skip_first_screenshot=True)
+
+        self.assertEqual(clicked, [str(GUILD_DISPATCH_RECOMMEND), str(GUILD_DISPATCH_FLEET)])
+
+    def test_os_grid_predictor_removed_loose_akashi_enhanced(self):
+        from module.map_detection.os_grid import OSGridPredictor
+
+        self.assertFalse(hasattr(OSGridPredictor, 'predict_akashi_enhanced'))
+
+    def test_akashi_supply_buy_recovers_if_click_exits_to_globe(self):
+        from module.os_shop.shop import OSShop
+
+        s = object.__new__(OSShop)
+        s.device = SimpleNamespace(screenshot=MagicMock(), click=MagicMock())
+        s.appear = MagicMock(return_value=False)
+        s.handle_story_skip = MagicMock(return_value=False)
+        s.handle_network_reconnect_popup = MagicMock(return_value=False)
+        # Frame 0: in map -> clicks grid once; Frame 1: accidentally exited to globe!
+        s.is_in_map = MagicMock(side_effect=[True, False])
+        s.is_in_globe = MagicMock(side_effect=[False, True])
+        s.os_globe_goto_map = MagicMock()
+        s.os_shop_buy = MagicMock()
+        s.ui_back = MagicMock()
+
+        ok = s.handle_akashi_supply_buy('A4')
+
+        self.assertFalse(ok)
+        s.device.click.assert_called_once_with('A4')
+        s.os_globe_goto_map.assert_called_once_with(skip_first_screenshot=True)
+        s.os_shop_buy.assert_not_called()
+
+    def test_akashi_supply_buy_aborts_after_bounded_clicks_without_hanging(self):
+        from module.os_shop.shop import OSShop
+
+        s = object.__new__(OSShop)
+        s.device = SimpleNamespace(screenshot=MagicMock(), click=MagicMock())
+        s.appear = MagicMock(return_value=False)
+        s.handle_story_skip = MagicMock(return_value=False)
+        s.handle_network_reconnect_popup = MagicMock(return_value=False)
+        s.is_in_map = MagicMock(return_value=True)
+        s.is_in_globe = MagicMock(return_value=False)
+        s.os_shop_buy = MagicMock()
+
+        with patch('module.os_shop.shop.Timer') as mock_timer_cls:
+            click_t = MagicMock(reached=MagicMock(return_value=True))
+            timeout_t = MagicMock(reached=MagicMock(return_value=False))
+            timeout_t.start.return_value = timeout_t
+            mock_timer_cls.side_effect = [click_t, timeout_t]
+
+            ok = s.handle_akashi_supply_buy('A4')
+
+        self.assertFalse(ok)
+        self.assertEqual(s.device.click.call_count, 3)
+        s.os_shop_buy.assert_not_called()
+
+    def test_akashi_supply_buy_succeeds_when_shop_opens(self):
+        from module.os_shop.assets import PORT_SUPPLY_CHECK
+        from module.os_shop.shop import OSShop
+
+        s = object.__new__(OSShop)
+        s.device = SimpleNamespace(screenshot=MagicMock(), click=MagicMock())
+        s.appear = MagicMock(side_effect=[False, True])
+        s.handle_story_skip = MagicMock(return_value=False)
+        s.handle_network_reconnect_popup = MagicMock(return_value=False)
+        s.is_in_map = MagicMock(return_value=True)
+        s.is_in_globe = MagicMock(return_value=False)
+        s.os_shop_get_item_to_buy_in_akashi = MagicMock()
+        s.os_shop_buy = MagicMock()
+        s.ui_back = MagicMock()
+
+        ok = s.handle_akashi_supply_buy('B3')
+
+        self.assertTrue(ok)
+        s.device.click.assert_called_once_with('B3')
+        s.os_shop_buy.assert_called_once_with(select_func=s.os_shop_get_item_to_buy_in_akashi)
+        s.ui_back.assert_called_once_with(
+            appear_button=PORT_SUPPLY_CHECK, check_button=s.is_in_map, skip_first_screenshot=True
+        )
+
+
 if __name__ == '__main__':
     unittest.main()

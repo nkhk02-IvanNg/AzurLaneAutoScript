@@ -271,14 +271,56 @@ class OSShop(PortShop, AkashiShop):
         Args:
             grid: Grid where akashi stands.
 
+        Returns:
+            bool: True if Akashi supply shop opened and was processed, False if aborted safely.
+
         Pages:
             in: is_in_map
             out: is_in_map
         """
-        self.ui_click(grid, appear_button=self.is_in_map, check_button=PORT_SUPPLY_CHECK,
-                      additional=self.handle_story_skip, skip_first_screenshot=True)
+        click_timer = Timer(3)
+        timeout = Timer(15, count=15).start()
+        clicks = 0
+        opened = False
+        skip_first = True
+        while True:
+            if skip_first:
+                skip_first = False
+            else:
+                self.device.screenshot()
+
+            if self.appear(PORT_SUPPLY_CHECK, offset=(20, 20)):
+                opened = True
+                break
+            if self.handle_story_skip():
+                timeout.reset()
+                click_timer.reset()
+                continue
+            if hasattr(self, 'handle_network_reconnect_popup') and self.handle_network_reconnect_popup():
+                timeout.reset()
+                click_timer.reset()
+                continue
+            if hasattr(self, 'is_in_globe') and self.is_in_globe():
+                logger.warning('Akashi click exited to globe view; returning to map and aborting Akashi buy')
+                if hasattr(self, 'os_globe_goto_map'):
+                    self.os_globe_goto_map(skip_first_screenshot=True)
+                return False
+            if timeout.reached():
+                logger.warning(f'Akashi supply shop did not open after {clicks} click(s) on {grid}; aborting safely')
+                return False
+            if self.is_in_map() and click_timer.reached():
+                if clicks >= 3:
+                    logger.warning(f'Akashi supply shop did not open after {clicks} click(s) on {grid}; aborting safely')
+                    return False
+                self.device.click(grid)
+                clicks += 1
+                click_timer.reset()
+
+        if not opened:
+            return False
         self.os_shop_buy(select_func=self.os_shop_get_item_to_buy_in_akashi)
         self.ui_back(appear_button=PORT_SUPPLY_CHECK, check_button=self.is_in_map, skip_first_screenshot=True)
+        return True
 
     def get_currency_coins(self, item):
         if item.cost == 'YellowCoins':

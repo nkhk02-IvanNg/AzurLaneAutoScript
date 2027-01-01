@@ -202,10 +202,12 @@ class Button(Resource):
         self._match_luma_init = False
 
     def _match_scaled_fallback(self, image_full, image_crop, off, template, similarity,
-                               is_luma=False, is_binary=False, color_threshold=18):
+                               is_luma=False, is_binary=False, color_threshold=18,
+                               native_sim=None, native_point=None):
         """
-        Compensate for Unity high-res (e.g. 1080p -> 720p) dynamic font/UI scaling
-        where compact buttons/text strips render ~3-5% larger/smaller than 1.5x of 720p.
+        Compensate for Unity high-res (e.g. 1080p -> 720p) downsampling anti-aliasing
+        and dynamic font/UI scaling where compact buttons/text strips render slightly softer
+        at 1.00x or ~2-4% larger/smaller than 1.5x of 720p.
         For RGB matching, strictly guarded by RGB color match; for luma/binary, requires full `similarity`.
         """
         if not Button._high_res_active or self.is_gif or not (0.78 <= similarity <= 0.90):
@@ -216,6 +218,23 @@ class Button(Resource):
         max_min_dim = 44 if (is_luma or is_binary) else 36
         if min(tw, th) > max_min_dim or max(tw, th) > 220:
             return False
+
+        # 1.00x near-miss compensation for INTER_AREA edge softening (e.g. 0.8478 vs 0.85 on 1080p->720p),
+        # tightly bounded to [similarity - 0.025, similarity] and guarded by RGB color similarity.
+        if (
+            not is_luma
+            and not is_binary
+            and native_sim is not None
+            and native_point is not None
+            and getattr(self, 'color', None)
+            and native_sim > max(0.80, similarity - 0.025)
+        ):
+            diff = off[:2] + np.array(native_point)
+            matched_area = area_offset(self.area, offset=diff)
+            matched_color = get_color(image_full, matched_area)
+            if color_similar(color1=matched_color, color2=self.color, threshold=max(22, color_threshold)):
+                self._button_offset = area_offset(self._button, diff)
+                return True
 
         ih, iw = image_crop.shape[:2]
         eff_sim = similarity if (is_luma or is_binary) else max(0.78, similarity - 0.04)
@@ -284,7 +303,8 @@ class Button(Resource):
             if sim > similarity:
                 return True
             return self._match_scaled_fallback(
-                image, image_crop, offset, self.image, similarity=similarity, is_luma=False, is_binary=False)
+                image, image_crop, offset, self.image, similarity=similarity,
+                is_luma=False, is_binary=False, native_sim=sim, native_point=point)
 
     def match_binary(self, image, offset=30, similarity=0.85):
         """Detects button by template matching. To Some button, its location may not be static.

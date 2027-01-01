@@ -273,6 +273,54 @@ class TestHighResScaling(unittest.TestCase):
         canvas_luma[202:202 + sh, 202:202 + sw] = cv2.resize(tpl, (sw, sh), interpolation=cv2.INTER_LINEAR)
         self.assertTrue(btn.match_luma(canvas_luma, offset=(20, 20), similarity=0.85))
 
+    def test_button_native_scale_near_miss_compensation_in_high_res(self):
+        """Regression for 1798754553128: 1080p INTER_AREA softness drops 1.00x sim to ~0.8478 (<0.85)."""
+        tpl = _make_textured_patch(w=140, h=25, bg=(86, 93, 161), fg=(235, 240, 250))
+        area = (200, 200, 340, 225)
+        btn = Button(area=area, color=(86, 93, 161), button=area, name='GUILD_UNFILLED_SIM')
+        btn.image = tpl.copy()
+        btn._match_init = True
+
+        # Canvas with +20 blue-bright shift (matching real semi-transparent guild button (99, 107, 181))
+        canvas = np.full((720, 1280, 3), 20, dtype=np.uint8)
+        canvas[200:225, 200:340] = (99, 107, 181)
+        crop = canvas[180:245, 180:360]
+        off = np.array([-20, -20, 20, 20])
+
+        # High-res active + native_sim=0.8478 (>0.825) + RGB diff 20 (<=22) -> matches cleanly
+        Button._high_res_active = True
+        self.assertTrue(
+            btn._match_scaled_fallback(
+                canvas, crop, off, tpl, similarity=0.85, native_sim=0.8478, native_point=(20, 20)
+            )
+        )
+
+        # Native 720p -> disabled (strict 0.85 untouched)
+        Button._high_res_active = False
+        self.assertFalse(
+            btn._match_scaled_fallback(
+                canvas, crop, off, tpl, similarity=0.85, native_sim=0.8478, native_point=(20, 20)
+            )
+        )
+
+        # High-res active but native_sim=0.8116 (<=0.825, like filled button on unfilled screen) -> rejected
+        Button._high_res_active = True
+        self.assertFalse(
+            btn._match_scaled_fallback(
+                canvas, crop, off, tpl, similarity=0.85, native_sim=0.8116, native_point=(20, 20)
+            )
+        )
+
+        # High-res active + sim=0.8478 but wrong-state color shift (+28 > 22) -> rejected
+        canvas_wrong = np.full((720, 1280, 3), 20, dtype=np.uint8)
+        canvas_wrong[200:225, 200:340] = (118, 126, 209)
+        self.assertFalse(
+            btn._match_scaled_fallback(
+                canvas_wrong, canvas_wrong[180:245, 180:360], off, tpl, similarity=0.85,
+                native_sim=0.8478, native_point=(20, 20)
+            )
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
